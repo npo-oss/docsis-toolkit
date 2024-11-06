@@ -1,0 +1,28 @@
+variables:
+  DOCKER_IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+  LATEST_IMAGE: "$CI_REGISTRY_IMAGE:latest"
+  DOCKER_TLS_CERTDIR: "/certs"
+
+
+stages:
+  - build
+  - push
+
+build:
+  stage: build
+  script:
+    - unset DOCKER_HOST
+    - docker build -t $DOCKER_IMAGE -t $LATEST_IMAGE .
+  only:
+    - main
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p $CI_JOB_TOKEN $CI_REGISTRY
+    - docker push $DOCKER_IMAGE
+    - docker push $LATEST_IMAGE
+  only:
+    - main
+  dependencies:
+    - build

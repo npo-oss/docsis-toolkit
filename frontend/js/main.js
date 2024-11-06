@@ -1,0 +1,185 @@
+document.addEventListener("DOMContentLoaded", () => {
+    initializePageFromUrl();
+
+    document.getElementById("modemStatusLink").addEventListener("click", () => navigateToPage("modemStatus"));
+    document.getElementById("modemDsSpectrumLink").addEventListener("click", () => navigateToPage("modemDsSpectrum"));
+    document.getElementById("modemOfdmaPreEqLink").addEventListener("click", () => navigateToPage("modemOfdmaPreEq"));
+    document.getElementById("modemAtdmaPreEqLink").addEventListener("click", () => navigateToPage("modemAtdmaPreEq"));
+    document.getElementById("modemUsPreEqLink").addEventListener("click", () => navigateToPage("modemUsPreEq"));
+});
+
+// Function to initialize the page based on URL parameters
+function initializePageFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const page = params.get("page") || "modemStatus";
+
+    if (page === "modemStatus") {
+        loadModemStatus();
+    } else if (page === "modemDsSpectrum") {
+        loadModemDsSpectrum();
+    } else if (page === "modemOfdmaPreEq") {
+        loadModemOfdmaPreEq();
+    } else if (page === "modemAtdmaPreEq") {
+        loadModemAtdmaPreEq();
+    } else if (page === "modemUsPreEq") {
+        loadModemUsPreEq();
+    }
+}
+
+// Function to update the URL and navigate to a specific page
+function navigateToPage(page) {
+    const newUrl = `${window.location.origin}${window.location.pathname}?page=${page}`;
+    history.pushState({ page }, "", newUrl);
+    initializePageFromUrl();
+}
+
+// Function to load the Modem Status page
+function loadModemStatus() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>Modem Status</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch Status</button>
+                </div>
+            </div>
+        </form>
+        <div class="mt-5">
+            <table id="modemStatusTable" class="table table-bordered"></table>
+        </div>
+    `;
+
+    loadScript("/js/modemStatus.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemStatus);
+    });
+}
+
+// Function to load the DS Spectrum Analyzer page
+function loadModemDsSpectrum() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>DS Spectrum Analyzer</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch Spectrum</button>
+                </div>
+            </div>
+        </form>
+        <div class="mt-5">
+            <table id="dsSpectrumStatusTable" class="table table-bordered"></table>
+        </div>
+        <div class="mt-5" id="dsSpectrumChartContainer" style="height: 400px;">
+            <canvas id="dsSpectrumChart"></canvas>
+        </div>
+    `;
+
+    loadScript("/js/modemDsSpectrum.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemDsSpectrum);
+    });
+}
+
+// Function to load the OFDMA PreEq Analyzer page
+function loadModemOfdmaPreEq() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>OFDMA Pre Eq Analyzer</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch OFDMA PreEq</button>
+                </div>
+            </div>
+        </form>
+        <div class="mt-5">
+            <table id="OfdmaPreEqStatusTable" class="table table-bordered"></table>
+        </div>
+        <div class="mt-5" id="OfdmaPreEqChartContainer" style="height: 400px;">
+            <canvas id="OfdmaPreEqChart"></canvas>
+        </div>
+    `;
+
+    loadScript("/js/modemOfdmaPreEq.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemOfdmaPreEq);
+    });
+}
+
+// Function to load the ATDMA PreEq Analyzer page
+function loadModemAtdmaPreEq() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>ATDMA Pre Eq Analyzer</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3 w-100">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch ATDMA PreEq</button>
+                </div>
+            </div>
+        </form>
+        <div class="mt-5">
+            <table id="AtdmaPreEqStatusTable" class="table table-bordered"></table>
+        </div>
+        <div class="row mt-5">
+            <div class="col-md-6 mb-4">
+                <div id="AtdmaPreEqChartContainer" class="w-100" style="height: 400px;">
+                    <canvas id="AtdmaPreEqChart"></canvas>
+                </div>
+            </div>
+            <div class="col-md-6 mb-4">
+                <div id="InChannelChartContainer" class="w-100" style="height: 400px;">
+                    <canvas id="InChannelChart"></canvas>
+                </div>
+            </div>
+        </div>
+    `;
+
+    loadScript("/js/modemAtdmaPreEq.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemAtdmaPreEq);
+    });
+}
+
+// Function to load the Upstream PreEq Analyzer page
+function loadModemUsPreEq() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>Upstream Pre Eq Analyzer</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch Upstream PreEq</button>
+                </div>
+            </div>
+        </form>
+        <div class="mt-5">
+            <table id="UsPreEqStatusTable" class="table table-bordered"></table>
+        </div>
+        <div class="mt-5" id="UsPreEqChartContainer" style="height: 400px;">
+            <canvas id="UsPreEqChart"></canvas>
+        </div>
+    `;
+
+    loadScript("/js/modemUsPreEq.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemUsPreEq);
+    });
+}
+
+// Helper function to load a script dynamically
+function loadScript(url, callback) {
+    const script = document.createElement("script");
+    script.src = url;
+    script.onload = callback;
+    document.body.appendChild(script);
+}
+
+// Manage browser back/forward navigation
+window.addEventListener("popstate", (event) => {
+    if (event.state) {
+        initializePageFromUrl();
+    }
+});

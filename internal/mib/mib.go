@@ -1,0 +1,65 @@
+package mib
+
+// DOCS-IF3-MIB OIDs for DOCSIS modem management
+const (
+	DocsIf3CmSpectrumAnalysisCtrlCmdEnable                      = ".1.3.6.1.4.1.4491.2.1.20.1.34.1.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdInactivityTimeout           = ".1.3.6.1.4.1.4491.2.1.20.1.34.2.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdFirstSegmentCenterFrequency = ".1.3.6.1.4.1.4491.2.1.20.1.34.3.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdLastSegmentCenterFrequency  = ".1.3.6.1.4.1.4491.2.1.20.1.34.4.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdSegmentFrequencySpan        = ".1.3.6.1.4.1.4491.2.1.20.1.34.5.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdNumBinsPerSegment           = ".1.3.6.1.4.1.4491.2.1.20.1.34.6.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction              = ".1.3.6.1.4.1.4491.2.1.20.1.34.8.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages            = ".1.3.6.1.4.1.4491.2.1.20.1.34.9.0"
+	DocsIf3CmSpectrumAnalysisMeasTable                          = ".1.3.6.1.4.1.4491.2.1.20.1.35"
+	DocsIf3CmSpectrumAnalysisMeasAmplitudeData                  = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.2"
+	DocsIf3CmSpectrumAnalysisMeasTotalSegmentPower              = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.3"
+)
+
+const (
+	DocsPnmCmCtlStatus                = ".1.3.6.1.4.1.4491.2.1.27.1.2.1.3.0"
+	DocsPnmBulkDestIpAddrType         = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.1.0"
+	DocsPnmBulkDestIpAddr             = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.2.0"
+	DocsPnmBulkDestPath               = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.3.0"
+	DocsPnmBulkUploadControl          = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.4.0"
+	DocsPnmCmUsPreEqFileName          = ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.10"
+	DocsPnmCmUsPreEqFileEnable        = ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.1"
+	DocsIf31CmUsOfdmaChanPreEqEnabled = ".1.3.6.1.4.1.4491.2.1.28.1.13.1.11"
+	DocsIf31CmUsOfdmaChanTxPower      = ".1.3.6.1.4.1.4491.2.1.28.1.13.1.10"
+)
+
+const (
+	DocsIfUpChannelType      = ".1.3.6.1.2.1.10.127.1.1.2.1.15"
+	DocsIfUpChannelFrequency = ".1.3.6.1.2.1.10.127.1.1.2.1.2"
+	DocsIfUpChannelWidth     = ".1.3.6.1.2.1.10.127.1.1.2.1.3"
+	DocsIf3CmStatusUsTxPower = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.1"
+	DocsIf3CmStatusUsEqData  = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.6"
+)
+
+// SNMPv2-MIB General OIDs
+const (
+	SysDescr      = ".1.3.6.1.2.1.1.1.0"
+	SysUpTime     = ".1.3.6.1.2.1.1.3.0"
+	SysContact    = ".1.3.6.1.2.1.1.4.0"
+	SysName       = ".1.3.6.1.2.1.1.5.0"
+	SysLocation   = ".1.3.6.1.2.1.1.6.0"
+	IfPhysAddress = ".1.3.6.1.2.1.2.2.1.6"
+)
+
+// DOCS-CABLE-DEVICE-MIB OIDs for modem details
+const (
+	DocsDevSerialNumber              = ".1.3.6.1.2.1.69.1.1.4.0"
+	DocsDevMaxCpe                    = ".1.3.6.1.2.1.69.1.1.7.0"
+	DocsDevSwServer                  = ".1.3.6.1.2.1.69.1.3.1.0"
+	DocsDevSwFilename                = ".1.3.6.1.2.1.69.1.3.2.0"
+	DocsDevSwAdminStatus             = ".1.3.6.1.2.1.69.1.3.3.0"
+	DocsDevSwOperStatus              = ".1.3.6.1.2.1.69.1.3.4.0"
+	DocsDevSwCurrentVers             = ".1.3.6.1.2.1.69.1.3.5.0"
+	DocsDevSwServerTransportProtocol = ".1.3.6.1.2.1.69.1.3.8.0"
+)
+
+// DOCS-IF-MIB
+const (
+	DocsIfCmCmtsAddress        = ".1.3.6.1.2.1.10.127.1.2.1.1.1" //tabale
+	DocsIfDocsisBaseCapability = ".1.3.6.1.2.1.10.127.1.1.5.0"
+	DocsIfCmStatusValue        = ".1.3.6.1.2.1.10.127.1.2.2.1.1.2"
+)

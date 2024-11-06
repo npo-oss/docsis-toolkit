@@ -1,0 +1,24 @@
+debug: true
+docsis-toolkit:
+  http-port: 80
+  serve-frontend: true
+  tftp-server: 192.0.2.10
+  nameservers:
+    - 1.1.1.1
+default:
+  snmp_version: "2c"
+  read_community: "public"
+  write_community: "private"
+cmts:
+  - hostname: "cmts1.example.com"
+    snmp_version: "2c"
+    read_community: "public_cmts1"
+    write_community: "private_cmts1"
+  - hostname: "cmts2.example.com"
+    snmp_version: "3"
+    security_level: "authPriv"  # SNMPv3 specific settings
+    username: "snmp_user"
+    auth_protocol: "SHA"
+    auth_password: "auth_password"
+    priv_protocol: "AES"
+    priv_password: "priv_password"
