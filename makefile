@@ -7,7 +7,7 @@ all: build
 
 # Build the project
 build:
-	go build -o $(BINARY_NAME) $(BUILD_DIR)
+	go build -ldflags="-s -w" -o $(BINARY_NAME) $(BUILD_DIR)
 
 # Clean the build
 clean:

@@ -57,6 +57,7 @@ func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string
 		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumBinsPerSegment, uint32(128), gosnmp.Gauge32},
 		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction, 1, gosnmp.Integer},
 		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages, uint32(4), gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable, 2, gosnmp.Integer},
 		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 1, gosnmp.Integer},
 	}
 	config.LogDebug("Disabling SA on %s", snmpClient.Target)

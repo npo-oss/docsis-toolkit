@@ -10,21 +10,28 @@ const (
 	DocsIf3CmSpectrumAnalysisCtrlCmdNumBinsPerSegment           = ".1.3.6.1.4.1.4491.2.1.20.1.34.6.0"
 	DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction              = ".1.3.6.1.4.1.4491.2.1.20.1.34.8.0"
 	DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages            = ".1.3.6.1.4.1.4491.2.1.20.1.34.9.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable                  = ".1.3.6.1.4.1.4491.2.1.20.1.34.10.0"
 	DocsIf3CmSpectrumAnalysisMeasTable                          = ".1.3.6.1.4.1.4491.2.1.20.1.35"
 	DocsIf3CmSpectrumAnalysisMeasAmplitudeData                  = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.2"
 	DocsIf3CmSpectrumAnalysisMeasTotalSegmentPower              = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.3"
 )
 
 const (
-	DocsPnmCmCtlStatus                = ".1.3.6.1.4.1.4491.2.1.27.1.2.1.3.0"
-	DocsPnmBulkDestIpAddrType         = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.1.0"
-	DocsPnmBulkDestIpAddr             = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.2.0"
-	DocsPnmBulkDestPath               = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.3.0"
-	DocsPnmBulkUploadControl          = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.4.0"
-	DocsPnmCmUsPreEqFileName          = ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.10"
-	DocsPnmCmUsPreEqFileEnable        = ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.1"
-	DocsIf31CmUsOfdmaChanPreEqEnabled = ".1.3.6.1.4.1.4491.2.1.28.1.13.1.11"
-	DocsIf31CmUsOfdmaChanTxPower      = ".1.3.6.1.4.1.4491.2.1.28.1.13.1.10"
+	DocsPnmCmCtlStatus                 = ".1.3.6.1.4.1.4491.2.1.27.1.2.1.3.0"
+	DocsPnmBulkDestIpAddrType          = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.1.0"
+	DocsPnmBulkDestIpAddr              = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.2.0"
+	DocsPnmBulkDestPath                = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.3.0"
+	DocsPnmBulkUploadControl           = ".1.3.6.1.4.1.4491.2.1.27.1.1.1.4.0"
+	DocsPnmCmUsPreEqFileName           = ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.10"
+	DocsPnmCmUsPreEqFileEnable         = ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.1"
+	DocsIf31CmUsOfdmaChanPreEqEnabled  = ".1.3.6.1.4.1.4491.2.1.28.1.13.1.11"
+	DocsIf31CmUsOfdmaChanTxPower       = ".1.3.6.1.4.1.4491.2.1.28.1.13.1.10"
+	DocsPnmCmDsConstDispTrigEnable     = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.1"
+	DocsPnmCmDsConstDispModOrderOffset = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.2"
+	DocsPnmCmDsConstDispNumSampleSymb  = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.3"
+	DocsPnmCmDsConstDispSelModOrder    = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.4"
+	DocsPnmCmDsConstDispMeasStatus     = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.5"
+	DocsPnmCmDsConstDispFileName       = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.6"
 )
 
 const (

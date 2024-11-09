@@ -14,6 +14,7 @@ import (
 type DefaultServerConfig struct {
 	Nameservers   []string `yaml:"nameservers"`
 	TFTPServer    string   `yaml:"tftp-server"`
+	TFTPMethod    string   `yaml:"tftp-method"`
 	HTTPPort      int      `yaml:"http-port"`
 	ServeFrontend bool     `yaml:"serve-frontend"`
 }

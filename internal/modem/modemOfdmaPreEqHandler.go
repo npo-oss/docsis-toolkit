@@ -17,6 +17,7 @@ import (
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
+	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 type OfdmaPreEqData struct {
@@ -143,38 +144,78 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 			return
 		}
 
-		//fileName := fmt.Sprintf("PNMUsPreEq_%s_oa%d", modemID, ofdmaChId) //old
+		//fileName := fmt.Sprintf("PNMUsPreEq_%s_oa%d", modemID, ofdmaChId) // old
 		tftpServer := config.Config.DocsisToolkit.TFTPServer
-
-		// Retry mechanism for downloading the file, with a maximum duration of 10 seconds
+		tftpMethod := config.Config.DocsisToolkit.TFTPMethod // New configuration option
 		startTime := time.Now()
 		var filePath string
-		for {
-			// Try to download the file
-			filePath, err = downloadTftpFile(tftpServer, fileName)
-			if err == nil {
-				break // Exit the loop if download is successful
+		var fileData []byte
+
+		switch tftpMethod {
+		case "http":
+			// HTTP Method: Try to download the file via HTTP
+			for {
+				filePath, err = downloadTftpFile(tftpServer, fileName)
+				if err == nil {
+					break // Exit the loop if download is successful
+				}
+
+				if time.Since(startTime) > 10*time.Second {
+					http.Error(w, fmt.Sprintf("Error downloading file: %v", err), http.StatusInternalServerError)
+					return
+				}
+
+				time.Sleep(100 * time.Millisecond)
 			}
 
-			// Check if 10 seconds have passed
-			if time.Since(startTime) > 10*time.Second {
-				http.Error(w, fmt.Sprintf("Error downloading file: %v", err), http.StatusInternalServerError)
+			// Read file data
+			fileData, err = os.ReadFile(filePath)
+			if err != nil {
+				http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
 				return
 			}
 
-			// Briefly pause before the next attempt (optional, to avoid too frequent retries)
-			time.Sleep(100 * time.Millisecond)
-		}
+		case "local":
+			// Local Method: Check every 20ms if the file has been generated in the local directory
+			localFilePath := fmt.Sprintf("./pnm/%s", fileName)
+			for {
+				if _, err := os.Stat(localFilePath); err == nil {
+					filePath = localFilePath
+					break
+				}
 
-		// Open and read the file
-		byteData, err := os.ReadFile(filePath)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
+				if time.Since(startTime) > 10*time.Second {
+					http.Error(w, fmt.Sprintf("File not found in local directory after 10 seconds: %v", err), http.StatusInternalServerError)
+					return
+				}
+
+				time.Sleep(20 * time.Millisecond)
+			}
+
+			// Read file data
+			fileData, err = os.ReadFile(filePath)
+			if err != nil {
+				http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
+				return
+			}
+
+		case "internal":
+			// Use the internal TFTP server to retrieve the file
+			tftpTimeout := 100 * time.Second
+			buffer, err := tftp.TFTPServerInstance.WaitForFile(fileName, tftpTimeout)
+			if err != nil {
+				http.Error(w, fmt.Sprintf("Error waiting for file on internal TFTP server: %v", err), http.StatusInternalServerError)
+				return
+			}
+			fileData = buffer.Bytes() // Retrieve file data from buffer
+
+		default:
+			http.Error(w, "Invalid TFTPMethod configuration. Please use 'http', 'local', or 'internal'.", http.StatusInternalServerError)
 			return
 		}
 
 		// Parse the file data, now including the Tx Power
-		parsedOfdmaPreEq, err := parseOfdmaPreEq(byteData, ofdmaTxPower)
+		parsedOfdmaPreEq, err := parseOfdmaPreEq(fileData, ofdmaTxPower)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("Error parsing data: %v", err), http.StatusInternalServerError)
 			return

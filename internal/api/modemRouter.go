@@ -124,6 +124,8 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 		modem.ModemOfdmaPreEqHandler(w, r, resolvedIP)
 	case "atdmapreeq":
 		modem.ModemAtdmaPreEqHandler(w, r, resolvedIP)
+	case "ofdmconst":
+		modem.ModemOfdmConstHandler(w, r, resolvedIP)
 	default:
 		http.Error(w, "Unsupported function: "+function, http.StatusNotFound)
 	}

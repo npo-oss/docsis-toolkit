@@ -17,8 +17,8 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig) (*gosnmp.GoS
 	snmp := &gosnmp.GoSNMP{
 		Target:  ip,
 		Port:    161,
-		Timeout: time.Duration(5) * time.Second,
-		Retries: 3,
+		Timeout: time.Duration(4) * time.Second,
+		Retries: 2,
 		//Retries:   gosnmp.Default.Retries,
 		Community: snmpConfig.ReadCommunity,
 	}

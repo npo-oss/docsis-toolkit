@@ -1,8 +1,10 @@
-debug: true
+debug: false
 docsis-toolkit:
   http-port: 80
   serve-frontend: true
   tftp-server: 192.0.2.10
+  # Method Internal means the docsis-toolkit hosts its own tftp. http means that the PNM Data will get downloaded from a remote TFTP Serever via HTTP
+  tftp-method: "internal" # Can be "http" or "local" or internal
   nameservers:
     - 1.1.1.1
 default:

@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("modemOfdmaPreEqLink").addEventListener("click", () => navigateToPage("modemOfdmaPreEq"));
     document.getElementById("modemAtdmaPreEqLink").addEventListener("click", () => navigateToPage("modemAtdmaPreEq"));
     document.getElementById("modemUsPreEqLink").addEventListener("click", () => navigateToPage("modemUsPreEq"));
+    document.getElementById("modemOfdmConstLink").addEventListener("click", () => navigateToPage("modemOfdmConst"));
 });
 
 // Function to initialize the page based on URL parameters
@@ -23,6 +24,8 @@ function initializePageFromUrl() {
         loadModemAtdmaPreEq();
     } else if (page === "modemUsPreEq") {
         loadModemUsPreEq();
+    } else if (page === "modemOfdmConst") {
+        loadModemOfdmConstellation();
     }
 }
 
@@ -166,6 +169,33 @@ function loadModemUsPreEq() {
 
     loadScript("/js/modemUsPreEq.js", () => {
         document.getElementById("modemForm").addEventListener("submit", fetchModemUsPreEq);
+    });
+}
+// Function to load the OFDM Constellation Analyzer page
+function loadModemOfdmConstellation() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>Downstream OFDM Constellation Analyzer</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch Constellation Data</button>
+                </div>
+            </div>
+        </form>
+        <div id="constellationWarning" class="alert alert-warning d-flex align-items-center w-100" role="alert" style="font-size: 0.9em;">
+            <span class="me-2" style="font-size: 1.5em;">⚠️</span> 
+            Some Modems like FB66x0 might not return Constellation Data. This is not necessarily an error.
+        </div>
+        <div class="mt-5">
+            <table id="OfdmConstellationStatusTable" class="table table-bordered"></table>
+        </div>
+        <div id="OfdmConstellationChartContainer" class="d-flex flex-wrap gap-2"></div>
+    `;
+
+    loadScript("/js/modemOfdmConstellation.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemOfdmConstellation);
     });
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/api"
+	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 // gzipMiddleware wraps the response writer with gzip compression if the client supports it
@@ -61,6 +62,13 @@ func main() {
 		// Serve the frontend files from the specified path
 		fs := http.FileServer(http.Dir(*frontendPath))
 		http.Handle("/", gzipMiddleware(fs))
+	}
+	// Initialize TFTP server if using "internal" method
+	if config.Config.DocsisToolkit.TFTPMethod == "internal" {
+		err := tftp.InitializeTFTPServer(config.Config.DocsisToolkit.TFTPServer)
+		if err != nil {
+			log.Fatalf("Could not initialize TFTP server: %v", err)
+		}
 	}
 
 	// Handle API requests
