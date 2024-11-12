@@ -1,11 +1,3 @@
-// Function to dynamically load Chart.js
-function loadChartJs(callback) {
-    const script = document.createElement('script');
-    script.src = "https://cdn.jsdelivr.net/npm/chart.js";
-    script.onload = callback;
-    document.head.appendChild(script);
-}
-
 // Function to fetch and display OFDM Constellation status and data
 function fetchModemOfdmConstellation(event) {
     event.preventDefault();

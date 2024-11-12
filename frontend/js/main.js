@@ -7,6 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("modemAtdmaPreEqLink").addEventListener("click", () => navigateToPage("modemAtdmaPreEq"));
     document.getElementById("modemUsPreEqLink").addEventListener("click", () => navigateToPage("modemUsPreEq"));
     document.getElementById("modemOfdmConstLink").addEventListener("click", () => navigateToPage("modemOfdmConst"));
+    document.getElementById("modemOfdmMerLink").addEventListener("click", () => navigateToPage("modemOfdmMer"));
 });
 
 // Function to initialize the page based on URL parameters
@@ -26,6 +27,9 @@ function initializePageFromUrl() {
         loadModemUsPreEq();
     } else if (page === "modemOfdmConst") {
         loadModemOfdmConstellation();
+
+    } else if (page === "modemOfdmMer") {
+        loadModemOfdmMer();
     }
 }
 
@@ -198,6 +202,32 @@ function loadModemOfdmConstellation() {
         document.getElementById("modemForm").addEventListener("submit", fetchModemOfdmConstellation);
     });
 }
+// Function to load the OFDM MER Analyzer page
+function loadModemOfdmMer() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>OFDM MER Analyzer</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch MER Data</button>
+                </div>
+            </div>
+        </form>
+        <div class="mt-5">
+            <table id="ofdmMerStatusTable" class="table table-bordered"></table>
+        </div>
+        <div class="mt-5" id="ofdmMerChartContainer" style="height: 400px;">
+            <!-- Charts for each OFDM channel will be dynamically added here -->
+        </div>
+    `;
+
+    loadScript("/js/modemOfdmMer.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemOfdmMer);
+    });
+}
+
 
 // Helper function to load a script dynamically
 function loadScript(url, callback) {

@@ -1,11 +1,3 @@
-// Function to dynamically load Chart.js
-function loadChartJs(callback) {
-    const script = document.createElement('script');
-    script.src = "https://cdn.jsdelivr.net/npm/chart.js";
-    script.onload = callback;
-    document.head.appendChild(script);
-}
-
 // Function to fetch and display OFDMA PreEq status and spectrum data
 function fetchModemOfdmaPreEq(event) {
     event.preventDefault();
@@ -52,7 +44,7 @@ function fetchModemOfdmaPreEq(event) {
                 .then(ofdmaPreEqData => {
                     // Remove spinner and display chart
                     OfdmaPreEqChartContainer.innerHTML = '<canvas id="OfdmaPreEqChart"></canvas>';
-                    loadChartJs(() => createSpectrumChart(ofdmaPreEqData));
+                    createSpectrumChart(ofdmaPreEqData);
                 })
                 .catch(error => {
                     console.error('Error fetching OFDMA PreEq data:', error);

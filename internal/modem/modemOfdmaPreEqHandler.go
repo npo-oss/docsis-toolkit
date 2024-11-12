@@ -4,11 +4,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -121,7 +118,7 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 		}{
 			{mib.DocsPnmBulkDestIpAddrType, 1, gosnmp.Integer},
 			{mib.DocsPnmBulkDestIpAddr, encodedIP, gosnmp.OctetString},
-			{mib.DocsPnmBulkDestPath, "/pnm/", gosnmp.OctetString},
+			{mib.DocsPnmBulkDestPath, "", gosnmp.OctetString},
 			{mib.DocsPnmBulkUploadControl, 3, gosnmp.Integer},
 			{fmt.Sprintf("%s.%d", mib.DocsPnmCmUsPreEqFileName, ofdmaChId), fileName, gosnmp.OctetString},
 		}
@@ -143,74 +140,9 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 			http.Error(w, "Failed to enable file generation", http.StatusInternalServerError)
 			return
 		}
-
-		//fileName := fmt.Sprintf("PNMUsPreEq_%s_oa%d", modemID, ofdmaChId) // old
-		tftpServer := config.Config.DocsisToolkit.TFTPServer
-		tftpMethod := config.Config.DocsisToolkit.TFTPMethod // New configuration option
-		startTime := time.Now()
-		var filePath string
-		var fileData []byte
-
-		switch tftpMethod {
-		case "http":
-			// HTTP Method: Try to download the file via HTTP
-			for {
-				filePath, err = downloadTftpFile(tftpServer, fileName)
-				if err == nil {
-					break // Exit the loop if download is successful
-				}
-
-				if time.Since(startTime) > 10*time.Second {
-					http.Error(w, fmt.Sprintf("Error downloading file: %v", err), http.StatusInternalServerError)
-					return
-				}
-
-				time.Sleep(100 * time.Millisecond)
-			}
-
-			// Read file data
-			fileData, err = os.ReadFile(filePath)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
-				return
-			}
-
-		case "local":
-			// Local Method: Check every 20ms if the file has been generated in the local directory
-			localFilePath := fmt.Sprintf("./pnm/%s", fileName)
-			for {
-				if _, err := os.Stat(localFilePath); err == nil {
-					filePath = localFilePath
-					break
-				}
-
-				if time.Since(startTime) > 10*time.Second {
-					http.Error(w, fmt.Sprintf("File not found in local directory after 10 seconds: %v", err), http.StatusInternalServerError)
-					return
-				}
-
-				time.Sleep(20 * time.Millisecond)
-			}
-
-			// Read file data
-			fileData, err = os.ReadFile(filePath)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
-				return
-			}
-
-		case "internal":
-			// Use the internal TFTP server to retrieve the file
-			tftpTimeout := 100 * time.Second
-			buffer, err := tftp.TFTPServerInstance.WaitForFile(fileName, tftpTimeout)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Error waiting for file on internal TFTP server: %v", err), http.StatusInternalServerError)
-				return
-			}
-			fileData = buffer.Bytes() // Retrieve file data from buffer
-
-		default:
-			http.Error(w, "Invalid TFTPMethod configuration. Please use 'http', 'local', or 'internal'.", http.StatusInternalServerError)
+		fileData, err := tftp.FetchPNMFile(fileName)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Failed to fetch file: %v", err), http.StatusInternalServerError)
 			return
 		}
 
@@ -309,47 +241,4 @@ func encodeIPv4Address(ipStr string) ([]byte, error) {
 	}
 
 	return ipBytes, nil
-}
-
-func downloadTftpFile(ipStr, fileName string) (string, error) {
-	// Construct the URL to download the file
-	url := fmt.Sprintf("http://%s/%s", ipStr, fileName)
-
-	// Make the HTTP GET request
-	response, err := http.Get(url)
-	config.LogDebug("Get URL" + url)
-	if err != nil {
-		return "", fmt.Errorf("failed to download file from TFTP server: %v", err)
-	}
-	defer response.Body.Close()
-
-	// Check if the HTTP status is OK
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("unexpected HTTP status: %s", response.Status)
-	}
-
-	// Create the destination directory if it doesn't exist
-	destDir := "./pnm"
-	if err := os.MkdirAll(destDir, os.ModePerm); err != nil {
-		return "", fmt.Errorf("failed to create directory: %v", err)
-	}
-
-	// Construct the full path for the downloaded file
-	fullPath := filepath.Join(destDir, fileName)
-
-	// Create the file to save the downloaded content
-	file, err := os.Create(fullPath)
-	if err != nil {
-		return "", fmt.Errorf("failed to create file: %v", err)
-	}
-	defer file.Close()
-
-	// Write the content to the file
-	_, err = io.Copy(file, response.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to save file: %v", err)
-	}
-
-	// Return the full file path
-	return fullPath, nil
 }

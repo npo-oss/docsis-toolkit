@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -112,6 +111,7 @@ func ModemOfdmConstHandler(w http.ResponseWriter, r *http.Request, modemID strin
 			{mib.DocsPnmBulkDestPath, "", gosnmp.OctetString},
 			{mib.DocsPnmBulkUploadControl, 3, gosnmp.Integer},
 			{mib.DocsPnmCmDsConstDispNumSampleSymb, uint32(8192), gosnmp.Gauge32},
+			{mib.DocsPnmCmDsConstDispModOrderOffset, uint32(2), gosnmp.Gauge32},
 			{fmt.Sprintf("%s.%d", mib.DocsPnmCmDsConstDispFileName, ofdmChId), fileName, gosnmp.OctetString},
 		}
 
@@ -123,7 +123,7 @@ func ModemOfdmConstHandler(w http.ResponseWriter, r *http.Request, modemID strin
 			}
 		}
 
-		time.Sleep(3 * time.Second) // Wait for settings to take effect
+		time.Sleep(1 * time.Second) // Wait for settings to take effect
 
 		// Enable file generation
 		enableOid := fmt.Sprintf("%s.%d", mib.DocsPnmCmDsConstDispTrigEnable, ofdmChId)
@@ -132,73 +132,10 @@ func ModemOfdmConstHandler(w http.ResponseWriter, r *http.Request, modemID strin
 			http.Error(w, "Failed to enable file generation", http.StatusInternalServerError)
 			return
 		}
-		tftpServer := config.Config.DocsisToolkit.TFTPServer
-		tftpMethod := config.Config.DocsisToolkit.TFTPMethod // New configuration option
-		startTime := time.Now()
-		var filePath string
-		var fileData []byte
-		// Wait for symbols do be captured
-		//time.Sleep(15 * time.Second)
-		switch tftpMethod {
-		case "http":
-			// HTTP Method: Try to download the file via HTTP
-			for {
-				filePath, err = downloadTftpFile(tftpServer, fileName)
-				if err == nil {
-					break // Exit the loop if download is successful
-				}
 
-				if time.Since(startTime) > 10*time.Second {
-					http.Error(w, fmt.Sprintf("Error downloading file: %v", err), http.StatusInternalServerError)
-					return
-				}
-
-				time.Sleep(100 * time.Millisecond)
-			}
-
-			// Read file data
-			fileData, err = os.ReadFile(filePath)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
-				return
-			}
-
-		case "local":
-			// Local Method: Check every 20ms if the file has been generated in the local directory
-			localFilePath := fmt.Sprintf("./pnm/%s", fileName)
-			for {
-				if _, err := os.Stat(localFilePath); err == nil {
-					filePath = localFilePath
-					break
-				}
-
-				if time.Since(startTime) > 10*time.Second {
-					http.Error(w, fmt.Sprintf("File not found in local directory after 10 seconds: %v", err), http.StatusInternalServerError)
-					return
-				}
-
-				time.Sleep(20 * time.Millisecond)
-			}
-
-			// Read file data
-			fileData, err = os.ReadFile(filePath)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
-				return
-			}
-
-		case "internal":
-			// Use the internal TFTP server to retrieve the file
-			tftpTimeout := 100 * time.Second
-			buffer, err := tftp.TFTPServerInstance.WaitForFile(fileName, tftpTimeout)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Error waiting for file on internal TFTP server: %v", err), http.StatusInternalServerError)
-				return
-			}
-			fileData = buffer.Bytes() // Retrieve file data from buffer
-
-		default:
-			http.Error(w, "Invalid TFTPMethod configuration. Please use 'http', 'local', or 'internal'.", http.StatusInternalServerError)
+		fileData, err := tftp.FetchPNMFile(fileName)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Failed to fetch file: %v", err), http.StatusInternalServerError)
 			return
 		}
 

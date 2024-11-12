@@ -1,11 +1,3 @@
-// Function to dynamically load Chart.js
-function loadChartJs(callback) {
-    const script = document.createElement('script');
-    script.src = "https://cdn.jsdelivr.net/npm/chart.js";
-    script.onload = callback;
-    document.head.appendChild(script);
-}
-
 // Function to fetch and display DS Spectrum status information
 function fetchModemDsSpectrum(event) {
     event.preventDefault();
@@ -49,16 +41,37 @@ function fetchModemDsSpectrum(event) {
 
             // Fetch spectrum data and display chart
             fetch(spectrumUrl, { method: 'POST' })
-                .then(response => response.json())
-                .then(spectrumData => {
-                    // Remove spinner and display chart
-                    dsSpectrumChartContainer.innerHTML = '<canvas id="dsSpectrumChart"></canvas>';
-                    loadChartJs(() => createSpectrumChart(spectrumData));
-                })
-                .catch(error => {
-                    console.error('Error fetching DS Spectrum data:', error);
-                    dsSpectrumChartContainer.innerHTML = "<p class='text-danger'>Error fetching DS Spectrum data. Please try again.</p>";
+            .then(response => response.json())
+            .then(spectrumData => {
+                dsSpectrumChartContainer.innerHTML = ""; // Clear spinner
+        
+                // Combine all spectrum_data arrays into one
+                const combinedSpectrumData = [];
+                spectrumData.spectrum_analysis_data.forEach(analysis => {
+                    if (analysis.spectrum_data) {
+                        combinedSpectrumData.push(...analysis.spectrum_data);
+                    }
                 });
+        
+                // Create one chart for all combined SpectrumAnalysisData
+                const canvas = document.createElement("canvas");
+                canvas.id = "dsSpectrumChart";
+                dsSpectrumChartContainer.appendChild(canvas);
+        
+                // Prepare the updated data format for createSpectrumChart
+                const updatedSpectrumData = {
+                    modem_id: spectrumData.modem_id,
+                    spectrum_data: combinedSpectrumData,
+                };
+        
+                // Pass the updated data to the chart creation function
+                createSpectrumChart(updatedSpectrumData);
+            })
+            .catch(error => {
+                console.error('Error fetching DS Spectrum data:', error);
+                dsSpectrumChartContainer.innerHTML = "<p class='text-danger'>Error fetching DS Spectrum data. Please try again.</p>";
+            });
+        
         })
         .catch(error => {
             console.error('Error fetching modem status:', error);

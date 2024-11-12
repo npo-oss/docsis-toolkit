@@ -1,11 +1,3 @@
-// Function to dynamically load Chart.js
-function loadChartJs(callback) {
-    const script = document.createElement('script');
-    script.src = "https://cdn.jsdelivr.net/npm/chart.js";
-    script.onload = callback;
-    document.head.appendChild(script);
-}
-
 // Function to fetch and display ATDMA PreEq status and data
 function fetchModemAtdmaPreEq(event) {
     event.preventDefault();
@@ -58,12 +50,9 @@ function fetchModemAtdmaPreEq(event) {
                     // Replace spinners with canvas elements for the charts
                     AtdmaPreEqChartContainer.innerHTML = '<canvas id="AtdmaPreEqChart"></canvas>';
                     InChannelChartContainer.innerHTML = '<canvas id="InChannelChart"></canvas>';
-
-                    // Load Chart.js and create charts
-                    loadChartJs(() => {
-                        createAtdmaChart(atdmaPreEqData);
-                        createInChannelChart(atdmaPreEqData);
-                    });
+                    // create charts
+                    createAtdmaChart(atdmaPreEqData);
+                    createInChannelChart(atdmaPreEqData);
                 })
                 .catch(error => {
                     console.error('Error fetching ATDMA PreEq data:', error);

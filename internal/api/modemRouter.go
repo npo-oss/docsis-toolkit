@@ -113,20 +113,67 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("Error resolving modem address: %v", err), http.StatusInternalServerError)
 		return
 	}
+	// Parse and sanitize query parameters
+	queryParams, err := parseAndSanitizeQueryParams(r.URL.Query(), function)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Invalid query parameters: %v", err), http.StatusBadRequest)
+		return
+	}
 
 	// Route to appropriate handler based on function
 	switch function {
 	case "status":
 		modem.ModemStatusHandler(w, r, resolvedIP)
 	case "spectrum":
-		modem.ModemSpectrumHandler(w, r, resolvedIP)
+		tftpEnabled := queryParams["force_tftp"].(bool)
+		modem.ModemSpectrumHandler(w, r, resolvedIP, tftpEnabled)
 	case "ofdmapreeq":
 		modem.ModemOfdmaPreEqHandler(w, r, resolvedIP)
 	case "atdmapreeq":
 		modem.ModemAtdmaPreEqHandler(w, r, resolvedIP)
 	case "ofdmconst":
 		modem.ModemOfdmConstHandler(w, r, resolvedIP)
+	case "ofdmdsmer":
+		modem.ModemOfdmMerHandler(w, r, resolvedIP)
 	default:
 		http.Error(w, "Unsupported function: "+function, http.StatusNotFound)
 	}
+}
+
+// This function is designed to sanitize user input
+func parseAndSanitizeQueryParams(queryParams map[string][]string, function string) (map[string]interface{}, error) {
+	sanitized := make(map[string]interface{})
+	// Setup defaults value is optional
+	sanitized["force_tftp"] = false
+	// Sanitasation Logic
+	for key, values := range queryParams {
+		if len(values) == 0 {
+			continue
+		}
+
+		value := values[0] // Use the first value
+		switch function {
+		case "spectrum":
+			if key == "force_tftp" {
+				switch value {
+				case "true":
+					sanitized["force_tftp"] = true
+				default:
+					sanitized["force_tftp"] = false
+				}
+			}
+			//} else if key == "timeout" {
+			//	// Convert timeout to an integer
+			//	timeout, err := strconv.Atoi(value)
+			//	if err != nil {
+			//		return nil, fmt.Errorf("invalid timeout value: %s", value)
+			//	}
+			//	sanitized[key] = timeout
+			//}
+		default:
+			// Do nothing
+		}
+	}
+
+	return sanitized, nil
 }

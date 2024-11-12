@@ -11,6 +11,7 @@ const (
 	DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction              = ".1.3.6.1.4.1.4491.2.1.20.1.34.8.0"
 	DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages            = ".1.3.6.1.4.1.4491.2.1.20.1.34.9.0"
 	DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable                  = ".1.3.6.1.4.1.4491.2.1.20.1.34.10.0"
+	DocsIf3CmSpectrumAnalysisCtrlCmdFileName                    = ".1.3.6.1.4.1.4491.2.1.20.1.34.12.0"
 	DocsIf3CmSpectrumAnalysisMeasTable                          = ".1.3.6.1.4.1.4491.2.1.20.1.35"
 	DocsIf3CmSpectrumAnalysisMeasAmplitudeData                  = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.2"
 	DocsIf3CmSpectrumAnalysisMeasTotalSegmentPower              = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.3"
@@ -32,6 +33,8 @@ const (
 	DocsPnmCmDsConstDispSelModOrder    = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.4"
 	DocsPnmCmDsConstDispMeasStatus     = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.5"
 	DocsPnmCmDsConstDispFileName       = ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.6"
+	DocsPnmCmDsOfdmRxMerFileEnable     = ".1.3.6.1.4.1.4491.2.1.27.1.2.5.1.1"
+	DocsPnmCmDsOfdmRxMerFileName       = ".1.3.6.1.4.1.4491.2.1.27.1.2.5.1.8"
 )
 
 const (
