@@ -8,6 +8,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("modemUsPreEqLink").addEventListener("click", () => navigateToPage("modemUsPreEq"));
     document.getElementById("modemOfdmConstLink").addEventListener("click", () => navigateToPage("modemOfdmConst"));
     document.getElementById("modemOfdmMerLink").addEventListener("click", () => navigateToPage("modemOfdmMer"));
+    document.getElementById("modemRfChannelLink").addEventListener("click", () => navigateToPage("modemRfChannel"));
 });
 
 // Function to initialize the page based on URL parameters
@@ -30,6 +31,8 @@ function initializePageFromUrl() {
 
     } else if (page === "modemOfdmMer") {
         loadModemOfdmMer();
+    } else if (page === "modemRfChannel") {
+        loadModemRfChannel();
     }
 }
 
@@ -54,7 +57,7 @@ function loadModemStatus() {
             </div>
         </form>
         <div class="mt-5">
-            <table id="modemStatusTable" class="table table-bordered"></table>
+            <table id="modemStatusTable" class="table table-bordered table-sm"></table>
         </div>
     `;
 
@@ -77,7 +80,7 @@ function loadModemDsSpectrum() {
             </div>
         </form>
         <div class="mt-5">
-            <table id="dsSpectrumStatusTable" class="table table-bordered"></table>
+            <table id="dsSpectrumStatusTable" class="table table-bordered table-sm"></table>
         </div>
         <div class="mt-5" id="dsSpectrumChartContainer" style="height: 400px;">
             <canvas id="dsSpectrumChart"></canvas>
@@ -103,7 +106,7 @@ function loadModemOfdmaPreEq() {
             </div>
         </form>
         <div class="mt-5">
-            <table id="OfdmaPreEqStatusTable" class="table table-bordered"></table>
+            <table id="OfdmaPreEqStatusTable" class="table table-bordered table-sm"></table>
         </div>
         <div class="mt-5" id="OfdmaPreEqChartContainer" style="height: 400px;">
             <canvas id="OfdmaPreEqChart"></canvas>
@@ -129,7 +132,7 @@ function loadModemAtdmaPreEq() {
             </div>
         </form>
         <div class="mt-5">
-            <table id="AtdmaPreEqStatusTable" class="table table-bordered"></table>
+            <table id="AtdmaPreEqStatusTable" class="table table-bordered table-sm"></table>
         </div>
         <div class="row mt-5">
             <div class="col-md-6 mb-4">
@@ -164,7 +167,7 @@ function loadModemUsPreEq() {
             </div>
         </form>
         <div class="mt-5">
-            <table id="UsPreEqStatusTable" class="table table-bordered"></table>
+            <table id="UsPreEqStatusTable" class="table table-bordered table-sm"></table>
         </div>
         <div class="mt-5" id="UsPreEqChartContainer" style="height: 400px;">
             <canvas id="UsPreEqChart"></canvas>
@@ -193,7 +196,7 @@ function loadModemOfdmConstellation() {
             Some Modems like FB66x0 might not return Constellation Data. This is not necessarily an error.
         </div>
         <div class="mt-5">
-            <table id="OfdmConstellationStatusTable" class="table table-bordered"></table>
+            <table id="OfdmConstellationStatusTable" class="table table-bordered table-sm"></table>
         </div>
         <div id="OfdmConstellationChartContainer" class="d-flex flex-wrap gap-2"></div>
     `;
@@ -216,7 +219,7 @@ function loadModemOfdmMer() {
             </div>
         </form>
         <div class="mt-5">
-            <table id="ofdmMerStatusTable" class="table table-bordered"></table>
+            <table id="ofdmMerStatusTable" class="table table-bordered table-sm"></table>
         </div>
         <div class="mt-5" id="ofdmMerChartContainer" style="height: 400px;">
             <!-- Charts for each OFDM channel will be dynamically added here -->
@@ -225,6 +228,41 @@ function loadModemOfdmMer() {
 
     loadScript("/js/modemOfdmMer.js", () => {
         document.getElementById("modemForm").addEventListener("submit", fetchModemOfdmMer);
+    });
+}
+function loadModemRfChannel() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>RF Channel Viewer</h1>
+        <form id="modemForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch RF Channels</button>
+                </div>
+            </div>
+        </form>
+        <div class="mt-3">
+            <table id="rfChannelStatusTable" class="table table-bordered table-sm"></table>
+        </div>
+        <div class="row mt-3">
+            <div class="col-md-6">
+                <h2>Downstream RF Channels</h2>
+                <div class="table-responsive">
+                    <table id="rfChannelDownstreamTable" class="table table-bordered table-striped table-sm"></table>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <h2>Upstream RF Channels</h2>
+                <div class="table-responsive">
+                    <table id="rfChannelUpstreamTable" class="table table-bordered table-striped table-sm"></table>
+                </div>
+            </div>
+        </div>
+    `;
+
+    loadScript("/js/modemRfChannel.js", () => {
+        document.getElementById("modemForm").addEventListener("submit", fetchModemRfChannel);
     });
 }
 

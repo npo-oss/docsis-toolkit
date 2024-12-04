@@ -124,6 +124,8 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 	switch function {
 	case "status":
 		modem.ModemStatusHandler(w, r, resolvedIP)
+	case "rfchannel":
+		modem.ModemRfChannelHandler(w, r, resolvedIP)
 	case "spectrum":
 		tftpEnabled := queryParams["force_tftp"].(bool)
 		modem.ModemSpectrumHandler(w, r, resolvedIP, tftpEnabled)

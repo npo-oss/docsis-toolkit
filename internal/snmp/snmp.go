@@ -15,12 +15,12 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig) (*gosnmp.GoS
 	config.LogDebug("Parsed SNMP Version: %s", snmpConfig.SNMPVersion)
 
 	snmp := &gosnmp.GoSNMP{
-		Target:  ip,
-		Port:    161,
-		Timeout: time.Duration(4) * time.Second,
-		Retries: 2,
-		//Retries:   gosnmp.Default.Retries,
-		Community: snmpConfig.ReadCommunity,
+		Target:             ip,
+		Port:               161,
+		Timeout:            time.Duration(4) * time.Second,
+		Retries:            2,
+		ExponentialTimeout: true,
+		Community:          snmpConfig.ReadCommunity,
 	}
 
 	switch snmpConfig.SNMPVersion {

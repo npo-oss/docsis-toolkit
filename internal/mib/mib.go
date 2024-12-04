@@ -38,11 +38,15 @@ const (
 )
 
 const (
-	DocsIfUpChannelType      = ".1.3.6.1.2.1.10.127.1.1.2.1.15"
-	DocsIfUpChannelFrequency = ".1.3.6.1.2.1.10.127.1.1.2.1.2"
-	DocsIfUpChannelWidth     = ".1.3.6.1.2.1.10.127.1.1.2.1.3"
-	DocsIf3CmStatusUsTxPower = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.1"
-	DocsIf3CmStatusUsEqData  = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.6"
+	DocsIfUpChannelType              = ".1.3.6.1.2.1.10.127.1.1.2.1.15"
+	DocsIfUpChannelFrequency         = ".1.3.6.1.2.1.10.127.1.1.2.1.2"
+	DocsIfUpChannelWidth             = ".1.3.6.1.2.1.10.127.1.1.2.1.3"
+	DocsIf3CmStatusUsTxPower         = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.1"
+	DocsIf3CmStatusUsEqData          = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.6"
+	DocsIf3CmStatusUsT3Timeouts      = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.2"
+	DocsIf3CmStatusUsT4Timeouts      = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.3"
+	DocsIf3CmStatusUsRangingAborteds = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.4"
+	DocsIf3CmStatusUsRangingStatus   = ".1.3.6.1.4.1.4491.2.1.20.1.2.1.9"
 )
 
 // SNMPv2-MIB General OIDs
@@ -69,7 +73,15 @@ const (
 
 // DOCS-IF-MIB
 const (
-	DocsIfCmCmtsAddress        = ".1.3.6.1.2.1.10.127.1.2.1.1.1" //tabale
-	DocsIfDocsisBaseCapability = ".1.3.6.1.2.1.10.127.1.1.5.0"
-	DocsIfCmStatusValue        = ".1.3.6.1.2.1.10.127.1.2.2.1.1.2"
+	DocsIfCmCmtsAddress          = ".1.3.6.1.2.1.10.127.1.2.1.1.1"
+	DocsIfDocsisBaseCapability   = ".1.3.6.1.2.1.10.127.1.1.5.0"
+	DocsIfCmStatusValue          = ".1.3.6.1.2.1.10.127.1.2.2.1.1.2"
+	DocsIfDownChannelFrequency   = ".1.3.6.1.2.1.10.127.1.1.1.1.2"
+	DocsIfDownChannelWidth       = ".1.3.6.1.2.1.10.127.1.1.1.1.3"
+	DocsIfDownChannelModulation  = ".1.3.6.1.2.1.10.127.1.1.1.1.4"
+	DocsIfDownChannelPower       = ".1.3.6.1.2.1.10.127.1.1.1.1.6"
+	DocsIfSigQExtUnerroreds      = ".1.3.6.1.2.1.10.127.1.1.4.1.8"
+	DocsIfSigQExtCorrecteds      = ".1.3.6.1.2.1.10.127.1.1.4.1.9"
+	DocsIfSigQExtUncorrectables  = ".1.3.6.1.2.1.10.127.1.1.4.1.10"
+	DocsIf3SignalQualityExtRxMER = ".1.3.6.1.4.1.4491.2.1.20.1.24.1.1"
 )
