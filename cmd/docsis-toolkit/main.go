@@ -73,6 +73,7 @@ func main() {
 
 	// Handle API requests
 	http.Handle("/api/modem/", gzipMiddleware(http.HandlerFunc(api.ModemRouter)))
+	http.Handle("/api/cmts/", gzipMiddleware(http.HandlerFunc(api.CMTSRouter)))
 
 	port := config.Config.DocsisToolkit.HTTPPort
 	if port == 0 {

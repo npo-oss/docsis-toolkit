@@ -57,6 +57,7 @@ const (
 	SysName       = ".1.3.6.1.2.1.1.5.0"
 	SysLocation   = ".1.3.6.1.2.1.1.6.0"
 	IfPhysAddress = ".1.3.6.1.2.1.2.2.1.6"
+	IfName        = ".1.3.6.1.2.1.31.1.1.1.1"
 )
 
 // DOCS-CABLE-DEVICE-MIB OIDs for modem details
@@ -73,15 +74,21 @@ const (
 
 // DOCS-IF-MIB
 const (
-	DocsIfCmCmtsAddress          = ".1.3.6.1.2.1.10.127.1.2.1.1.1"
-	DocsIfDocsisBaseCapability   = ".1.3.6.1.2.1.10.127.1.1.5.0"
-	DocsIfCmStatusValue          = ".1.3.6.1.2.1.10.127.1.2.2.1.1.2"
-	DocsIfDownChannelFrequency   = ".1.3.6.1.2.1.10.127.1.1.1.1.2"
-	DocsIfDownChannelWidth       = ".1.3.6.1.2.1.10.127.1.1.1.1.3"
-	DocsIfDownChannelModulation  = ".1.3.6.1.2.1.10.127.1.1.1.1.4"
-	DocsIfDownChannelPower       = ".1.3.6.1.2.1.10.127.1.1.1.1.6"
-	DocsIfSigQExtUnerroreds      = ".1.3.6.1.2.1.10.127.1.1.4.1.8"
-	DocsIfSigQExtCorrecteds      = ".1.3.6.1.2.1.10.127.1.1.4.1.9"
-	DocsIfSigQExtUncorrectables  = ".1.3.6.1.2.1.10.127.1.1.4.1.10"
-	DocsIf3SignalQualityExtRxMER = ".1.3.6.1.4.1.4491.2.1.20.1.24.1.1"
+	DocsIfCmCmtsAddress                  = ".1.3.6.1.2.1.10.127.1.2.1.1.1"
+	DocsIfDocsisBaseCapability           = ".1.3.6.1.2.1.10.127.1.1.5.0"
+	DocsIfCmStatusValue                  = ".1.3.6.1.2.1.10.127.1.2.2.1.1.2"
+	DocsIfDownChannelFrequency           = ".1.3.6.1.2.1.10.127.1.1.1.1.2"
+	DocsIfDownChannelWidth               = ".1.3.6.1.2.1.10.127.1.1.1.1.3"
+	DocsIfDownChannelModulation          = ".1.3.6.1.2.1.10.127.1.1.1.1.4"
+	DocsIfDownChannelPower               = ".1.3.6.1.2.1.10.127.1.1.1.1.6"
+	DocsIfSigQExtUnerroreds              = ".1.3.6.1.2.1.10.127.1.1.4.1.8"
+	DocsIfSigQExtCorrecteds              = ".1.3.6.1.2.1.10.127.1.1.4.1.9"
+	DocsIfSigQExtUncorrectables          = ".1.3.6.1.2.1.10.127.1.1.4.1.10"
+	DocsIf3SignalQualityExtRxMER         = ".1.3.6.1.4.1.4491.2.1.20.1.24.1.1"
+	DocsIf3CmtsCmRegStatusValue          = ".1.3.6.1.4.1.4491.2.1.20.1.3.1.6"
+	DocsIfCmtsCmPtr                      = ".1.3.6.1.2.1.10.127.1.3.7.1.2"
+	DocsIfCmtsCmStatusValueLastUpdate    = ".1.3.6.1.2.1.10.127.1.3.3.1.22"
+	DocsIfCmtsCmStatusDownChannelIfIndex = ".1.3.6.1.2.1.10.127.1.3.3.1.4"
+	DocsIfCmtsCmStatusUpChannelIfIndex   = ".1.3.6.1.2.1.10.127.1.3.3.1.5"
+	DocsIf3CmtsCmRegStatusMdIfIndex      = ".1.3.6.1.4.1.4491.2.1.20.1.3.1.7"
 )

@@ -124,6 +124,8 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 	switch function {
 	case "status":
 		modem.ModemStatusHandler(w, r, resolvedIP)
+	case "location":
+		modem.ModemLocationHandler(w, r, resolvedIP)
 	case "rfchannel":
 		modem.ModemRfChannelHandler(w, r, resolvedIP)
 	case "spectrum":

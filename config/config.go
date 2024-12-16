@@ -6,18 +6,26 @@ import (
 	"log"
 	"math/rand"
 	"os"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v2"
 )
 
 type DefaultServerConfig struct {
-	Nameservers   []string `yaml:"nameservers"`
-	TFTPServer    string   `yaml:"tftp-server"`
-	TFTPMethod    string   `yaml:"tftp-method"`
-	HTTPPort      int      `yaml:"http-port"`
-	ServeFrontend bool     `yaml:"serve-frontend"`
+	Nameservers          []string `yaml:"nameservers"`
+	TFTPServer           string   `yaml:"tftp-server"`
+	TFTPMethod           string   `yaml:"tftp-method"`
+	HTTPPort             int      `yaml:"http-port"`
+	ServeFrontend        bool     `yaml:"serve-frontend"`
+	CMMacDiscoveryMethod string   `yaml:"cm-mac-discovery-method"` // "dns" or "snmp"
+	CMMacDiscoveryDNS    struct {
+		DNSPrefix    string `yaml:"dns-prefix"`
+		DNSSuffix    string `yaml:"dns-suffix"`
+		DNSMacFormat string `yaml:"dns-mac-format"`
+	} `yaml:"cm-mac-discovery-dns"`
 }
+
 type DefaultSNMPConfig struct {
 	SNMPVersion    string `yaml:"snmp_version"`
 	ReadCommunity  string `yaml:"read_community"`
@@ -31,10 +39,10 @@ type DefaultSNMPConfig struct {
 }
 
 type SNMPConfig struct {
-	DocsisToolkit DefaultServerConfig `yaml:"docsis-toolkit"`
-	Default       DefaultSNMPConfig   `yaml:"default"`
-	CMTS          []DefaultSNMPConfig `yaml:"cmts"`
-	Debug         bool                `yaml:"debug"`
+	DocsisToolkit DefaultServerConfig          `yaml:"docsis-toolkit"`
+	Default       DefaultSNMPConfig            `yaml:"default"`
+	CMTS          map[string]DefaultSNMPConfig `yaml:"cmts"` // Change to map
+	Debug         bool                         `yaml:"debug"`
 }
 
 var Config SNMPConfig
@@ -59,8 +67,23 @@ func LoadConfig(filename string) error {
 
 	LogDebug("Config loaded: SNMP Version = %s, Read Community = %s", Config.Default.SNMPVersion, Config.Default.ReadCommunity)
 	LogDebug("Nameservers: %v", Config.DocsisToolkit.Nameservers)
+	LogDebug("CMTS configurations: %+v", Config.CMTS)
 	LogDebug("TFTP Server + HTTP Server: %v", Config.DocsisToolkit.TFTPServer)
 	return nil
+}
+
+func GetCMTSConfig(hostname string) (*DefaultSNMPConfig, error) {
+	normalizedHostname := strings.ToLower(strings.TrimSpace(hostname))
+
+	// Lookup hostname in the CMTS map
+	cmtsConfig, found := Config.CMTS[normalizedHostname]
+	if found {
+		//LogDebug("Found CMTS configuration: %+v", cmtsConfig) //not useful for output
+		return &cmtsConfig, nil
+	}
+
+	LogDebug("No matching CMTS configuration found for hostname: %s", hostname)
+	return nil, fmt.Errorf("CMTS with hostname '%s' not found in configuration", hostname)
 }
 
 // LogDebug logs a debug message if debug mode is enabled

@@ -35,7 +35,9 @@ function fetchModemStatus(event) {
                 <tr><th>docsDevSwOperStatus</th><td>${escapeHtml(data.docsDevSwOperStatus)}</td></tr>
                 <tr><th>docsIfCmStatusValue</th><td>${escapeHtml(data.docsIfCmStatusValue)}</td></tr>
                 <tr><th>docsIfDocsisBaseCapability</th><td>${escapeHtml(data.docsIfDocsisBaseCapability)}</td></tr>
-                <tr><th>mac-domain</th><td>${escapeHtml(data['mac-domain'])}</td></tr>
+                <tr><th>CMTS</th><td>${escapeHtml(data.cmts_hostname)}</td></tr>
+                <tr><th>Mac-Domain Interface</th><td>${escapeHtml(data.cmts_md_name)}</td></tr>
+                <tr><th>US Channel</th><td>${escapeHtml(data.cmts_us_name)}</td></tr>
             `;
         })
         .catch(error => {

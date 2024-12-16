@@ -11,6 +11,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
+	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
@@ -28,10 +29,17 @@ type ModemStatusResponse struct {
 	DocsIfDocsisBaseCapability string `json:"docsIfDocsisBaseCapability"`
 	DocsIfCmStatusValue        string `json:"docsIfCmStatusValue"`
 	CmMac                      string `json:"cm_mac"`
+	modemLocator.ModemLocation        // Embedded ModemLocation struct from modemLocator
 }
 
-// ModemStatusHandler with added mac-domain parsing and primaryDs_ifIndex
+// ModemStatusHandler fetches modem information and additional CMTS-related fields
 func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) {
+	//cmMacBytes, err := modemLocator.FindModemMac(modemID)
+	//if err != nil {
+	//	http.Error(w, fmt.Sprintf("Failed to locate MAC address for modem ID %s: %v", modemID, err), http.StatusInternalServerError)
+	//	return
+	//}
+	//config.LogDebug("Discovered MAC: %v", cmMacBytes)
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
@@ -62,8 +70,9 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 
 	// Initialize response
 	response := ModemStatusResponse{ModemID: modemID}
-
+	//response.CmMac = parseMAC(cmMacBytes)
 	// Parse and map OID values to the response struct
+	var cmMacBytes []byte
 	for i, variable := range result.Variables {
 		switch oids[i] {
 		case mib.SysDescr:
@@ -85,7 +94,10 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 		case mib.DocsIfCmStatusValue:
 			response.DocsIfCmStatusValue = parseCmStatusValue(parseInt(variable.Value))
 		case mib.IfPhysAddress + ".2":
-			response.CmMac = parseMAC(variable.Value)
+			if macBytes, ok := variable.Value.([]byte); ok {
+				cmMacBytes = macBytes
+				response.CmMac = parseMAC(macBytes)
+			}
 		}
 	}
 
@@ -99,6 +111,15 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 	// Parse docsIfCmCmtsAddress to extract mac-domain components
 	macDomain := parseMacDomain(cmtsAddressValue)
 	response.MacDomain = macDomain
+
+	// Locate the modem on the CMTS
+	location, err := modemLocator.LocateModem(cmMacBytes)
+	if err == nil {
+		// Embed the location details into the response
+		response.ModemLocation = *location
+	} else {
+		config.LogDebug("Failed to locate modem on CMTS: %v", err)
+	}
 
 	// Send JSON response
 	w.Header().Set("Content-Type", "application/json")

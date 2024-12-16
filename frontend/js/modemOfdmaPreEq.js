@@ -31,7 +31,9 @@ function fetchModemOfdmaPreEq(event) {
                 <tr><th>Modem ID</th><td>${escapeHtml(data.modem_id)}</td></tr>
                 <tr><th>CM MAC</th><td>${escapeHtml(data.cm_mac)}</td></tr>
                 <tr><th>sysDescr</th><td>${escapeHtml(data.sysDescr)}</td></tr>
-                <tr><th>mac-domain</th><td>${escapeHtml(data['mac-domain'])}</td></tr>
+                <tr><th>CMTS</th><td>${escapeHtml(data.cmts_hostname)}</td></tr>
+                <tr><th>Mac-Domain Interface</th><td>${escapeHtml(data.cmts_md_name)}</td></tr>
+                <tr><th>US Channel</th><td>${escapeHtml(data.cmts_us_name)}</td></tr>
                 <tr><th>Version</th><td>${escapeHtml(data.docsIfDocsisBaseCapability)}</td></tr>
             `;
 
