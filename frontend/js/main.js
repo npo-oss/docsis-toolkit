@@ -146,6 +146,10 @@ function loadModemAtdmaPreEq() {
                 </div>
             </div>
         </div>
+        <div class="row mt-5">
+                <div id="ChannelContainer" class="w-100" style="height: 400px;">
+                </div>
+        </div>
     `;
 
     loadScript("/js/modemAtdmaPreEq.js", () => {

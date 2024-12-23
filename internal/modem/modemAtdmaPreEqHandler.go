@@ -45,10 +45,31 @@ type FFTValues struct {
 	FFTAbsDB    float64 `json:"amplitude"`   // Amplitude in dB
 }
 
+// TDR represents a detected echo in the tap response
+type TDR struct {
+	EchoTapId         int     `json:"echo_tap_id"`     // Tap index of the detected echo. Indices start at zero!
+	TapDistanceToMain float64 `json:"distance_taps"`   // Refined position using polynomial approximation
+	TapDistanceInM    float64 `json:"distance_m"`      // rough Length of echo
+	RefinedAmplitude  float64 `json:"amplitude_in_db"` // Amplitude of the echo
+}
+
 // TapProcessedData holds processed tap data including FFT results
 type TapProcessedData struct {
-	AbsDB     []float64   `json:"abs_dB"`     // Absolute values in dB
-	FFTValues []FFTValues `json:"fft_values"` // FFT values for frequency analysis
+	AbsDB     []float64   `json:"tap_abs_db"`               // Absolute values in dB
+	FFTValues []FFTValues `json:"fft_values"`               // FFT values for frequency analysis
+	TDR       []TDR       `json:"tdr"`                      // Absolute values in dB
+	MTE       float64     `json:"mte"`                      // Main Tap Nominal Amplitude
+	MTNA      float64     `json:"mtna"`                     // Main Tap Nominal Amplitude
+	MTNE      float64     `json:"mtne"`                     // Main Tap Nominal Energy
+	PreMTE    float64     `json:"pre_mte"`                  // Pre-Main Tap Energy CM-GL-PNMP-V03 s6.3.3
+	PostMTE   float64     `json:"post_mte"`                 // Post-Main Tap Energy CM-GL-PNMP-V03 s6.3.4
+	TTE       float64     `json:"tte"`                      // Total Tap Energy CM-GL-PNMP-V03 s6.3.5
+	MTC       float64     `json:"mtc_db"`                   // Main Tap Compression CM-GL-PNMP-V03 s6.3.6 in dB
+	MRL       float64     `json:"microreflection_level_db"` // Microreflection Level in dB
+	MTR       float64     `json:"mtr_db"`                   // Main Tap Ratio CM-GL-PNMP-V03 s6.3.7 in db
+	NMTER     float64     `json:"nmter_db"`                 // Non-Main Tap to Total Energy Ratio (Distortion Metric) CM-GL-PNMP-V03 s6.3.8 in db
+	PreMTTER  float64     `json:"pre_mtter_db"`             // Pre-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.9 in db
+	PostMTTER float64     `json:"post_mtter_db"`            // Post-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.10 in db
 }
 
 // ModemAtdmaPreEqHandler handles requests to retrieve ATDMA pre-equalization data
@@ -201,6 +222,7 @@ func processTapData(tapValues []TapData, channelWidth int, txPower float64, chan
 	n := 64 // Number of FFT sample points
 
 	BinCount := len(tapValues) // Number of taps provided
+	const MainTapId = 7        // Tap is assumed to be the main tap. Tap 8 = Index 7
 
 	// Convert values to floats for calculations
 	channelWidthFloat := float64(channelWidth)
@@ -214,10 +236,59 @@ func processTapData(tapValues []TapData, channelWidth int, txPower float64, chan
 	var absDB []float64       // Absolute values converted to dB
 	var fftValues []FFTValues // FFT values for frequency analysis
 
-	// Calculate absolute values and construct complex numbers
-	for _, tap := range tapValues {
-		value := cmplx.Abs(complex(float64(tap.ValueR), float64(tap.ValueI)))
-		abs = append(abs, value)
+	// MTNA/MTNE related variables
+	var preMTE, postMTE float64
+	var mte, mtna, mtne float64
+
+	// Calculate TE, absolute values, and construct complex numbers
+	for i, tap := range tapValues {
+		// Tap Energy (TE) = Real^2 + Imaginary^2
+		TE := float64(tap.ValueR)*float64(tap.ValueR) + float64(tap.ValueI)*float64(tap.ValueI)
+
+		// PreMTE: Sum taps before main tap (assume main tap at index 7)
+		if i < MainTapId {
+			preMTE += TE
+		}
+
+		// Main Tap calculations
+		if i == MainTapId {
+			// MTE: Adaptive Equalizer Main Tap Energy CM-GL-PNMP-V03 s6.3.1
+			mte = TE
+
+			real := math.Abs(float64(tap.ValueR)) // Absolute value of the real part of the main tap
+
+			// Main Tap Nominal Energy and Main Tap Nominal Amplitude CM-GL-PNMP-V03 s6.3.2
+			// values are based on thresholds applied to the real part of the main tap. Constants cause: why calculate? ;=)
+			const (
+				MTNA_2047 = 2047.0
+				MTNE_2047 = 4190209.0 // 2047^2
+
+				MTNA_1023 = 1023.0
+				MTNE_1023 = 1046529.0 // 1023^2
+
+				MTNA_511 = 511.0
+				MTNE_511 = 261121.0 // 511^2
+			)
+			switch {
+			case real >= 1024:
+				mtna = MTNA_2047
+				mtne = MTNE_2047
+			case real >= 512:
+				mtna = MTNA_1023
+				mtne = MTNE_1023
+			default:
+				mtna = MTNA_511
+				mtne = MTNE_511
+			}
+		}
+
+		// PostMTE: Sum taps after main tap
+		if i > MainTapId {
+			postMTE += TE
+		}
+
+		// Append to complex list and absolute list
+		abs = append(abs, math.Sqrt(TE))
 		compl = append(compl, complex(float64(tap.ValueR), float64(tap.ValueI)))
 	}
 
@@ -229,12 +300,6 @@ func processTapData(tapValues []TapData, channelWidth int, txPower float64, chan
 		}
 		dbValue := 20 * math.Log10(value/absMax)
 		absDB = append(absDB, dbValue)
-	}
-
-	// Mirror the values to make them all positive
-	absDBMin := minFloat64(absDB[2:]) // Skip the first two taps for normalization
-	for i := range absDB {
-		absDB[i] -= absDBMin
 	}
 
 	// Pad the complex numbers to the FFT size
@@ -261,10 +326,42 @@ func processTapData(tapValues []TapData, channelWidth int, txPower float64, chan
 			FFTAbsDB:    fftDBValue,
 		})
 	}
+	// TTE: Total Tap Energy CM-GL-PNMP-V03 s6.3.5
+	tte := preMTE + mte + postMTE
+	// NMTER: Non-Main Tap to Total Energy Ratio (Distortion Metric) CM-GL-PNMP-V03 s6.3.8
+	mtr := 10 * math.Log10(mte/(preMTE+postMTE))
+	// NMTER: Non-Main Tap to Total Energy Ratio (Distortion Metric) CM-GL-PNMP-V03 s6.3.8
+	nmter := 10 * math.Log10((preMTE+postMTE)/tte)
+	// PreMTTER: Pre-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.9
+	preMTTER := 10 * math.Log10(preMTE/tte)
+	// PreMTTER: Pre-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.10
+	postMTTER := 10 * math.Log10(postMTE/tte)
+	// MTC (Main Tap Compression)
+	mtc := 10 * math.Log10(tte/mte)
+
+	// MRL (Microreflection Level)
+	maxPeak, minPeak := findPeaksFFT(fftResult)
+	mrl := calculateMRL(maxPeak, minPeak)
+	// Find alle Reflections/Echos in the tap response
+	echos := FindEchos(absDB, MainTapId, channelWidthFloat)
 
 	return TapProcessedData{
-		AbsDB:     absDB,     // Normalized absolute values in dB
+		AbsDB: absDB, // Normalized absolute values in dB
+		//AbsDBinv:  absDBinv,  // Normalized absolute values in dB
 		FFTValues: fftValues, // FFT results with frequencies and amplitudes
+		MTE:       mte,
+		MTNA:      mtna,
+		MTNE:      mtne,
+		PreMTE:    preMTE,
+		PostMTE:   postMTE,
+		TTE:       tte,
+		MTC:       mtc,
+		MRL:       mrl,
+		MTR:       mtr,
+		NMTER:     nmter,
+		PreMTTER:  preMTTER,
+		PostMTTER: postMTTER,
+		TDR:       echos,
 	}
 }
 
@@ -279,16 +376,16 @@ func maxFloat64(slice []float64) float64 {
 	return max
 }
 
-// Helper function to find the minimum value in a float64 slice
-func minFloat64(slice []float64) float64 {
-	min := slice[0]
-	for _, value := range slice {
-		if value < min {
-			min = value
-		}
-	}
-	return min
-}
+// Helper function to find the minimum value in a float64 slice. not neded for now
+//func minFloat64(slice []float64) float64 {
+//	min := slice[0]
+//	for _, value := range slice {
+//		if value < min {
+//			min = value
+//		}
+//	}
+//	return min
+//}
 
 // Helper function to calculate the mean power of an FFT result
 func meanFFT(slice []complex128) float64 {
@@ -310,4 +407,81 @@ func rollComplex128(slice []complex128, shift int) []complex128 {
 func roundFloat(val float64, precision uint) float64 {
 	ratio := math.Pow(10, float64(precision))
 	return math.Round(val*ratio) / ratio
+}
+
+// Helper to calculate MRL
+func calculateMRL(maxPeak, minPeak float64) float64 {
+	delta := math.Pow(10, math.Abs(maxPeak-minPeak)/10)
+	return 10 * math.Log10(math.Pow((delta-1)/(delta+1), 2))
+}
+
+// Helper to find max and min peaks from FFT results
+func findPeaksFFT(fftResult []complex128) (float64, float64) {
+	var maxPeak, minPeak float64
+	for _, v := range fftResult {
+		mag := 20 * math.Log10(cmplx.Abs(v))
+		if mag > maxPeak {
+			maxPeak = mag
+		}
+		if mag < minPeak || minPeak == 0 {
+			minPeak = mag
+		}
+	}
+	return maxPeak, minPeak
+}
+
+// FindEchos analyzes the tap response to identify echos/reflections
+func FindEchos(tapValues []float64, mainTapId int, channelWidthFloat float64) []TDR {
+	var echos []TDR
+	var symrate float64
+	// well this could be better
+	switch {
+	case channelWidthFloat == 6400000.0:
+		symrate = 5.12
+	case channelWidthFloat == 3200000.0:
+		symrate = 2.56
+	case channelWidthFloat == 1600000.0:
+		symrate = 1.28
+
+	}
+
+	// Check for local maxima starting from index 9(Tap 10)
+	for i := 9; i < len(tapValues)-1; i++ {
+		if tapValues[i] > tapValues[i-1] && tapValues[i] > tapValues[i+1] {
+			// Perform polynomial approximation to refine the echo position
+			refinedIndex, amplitude := refineEchoPosition(i, tapValues[i-1], tapValues[i], tapValues[i+1])
+			// specific distance per cable type can be calculated in browser
+			distanceToMainTap := refinedIndex - float64(mainTapId)
+			// for quick analysis a propagation delay of NVP=0.83*c is assumed
+			distanceInM := (299792458.0 * 0.83 / symrate / 1e6 / 2.0) * distanceToMainTap
+
+			echos = append(echos, TDR{
+				EchoTapId:         i,
+				TapDistanceToMain: distanceToMainTap,
+				TapDistanceInM:    distanceInM,
+				RefinedAmplitude:  amplitude,
+			})
+		}
+	}
+
+	return echos
+}
+
+// refineEchoPosition refines the echo position using polynomial approximation (inverse parabola)
+func refineEchoPosition(index int, left, center, right float64) (float64, float64) {
+	// Fit a parabola: y = ax^2 + bx + c
+	// Vertex formula for x: x_vertex = -b / (2a)
+	a := (left + right - 2*center) / 2.0
+	b := (right - left) / 2.0
+
+	if a == 0 {
+		// Avoid division by zero; fallback to original index
+		return float64(index), center
+	}
+
+	// Calculate the refined position and amplitude at the vertex
+	refinedIndex := float64(index) - b/(2*a)
+	amplitude := center - (b*b)/(4*a)
+
+	return refinedIndex, amplitude
 }

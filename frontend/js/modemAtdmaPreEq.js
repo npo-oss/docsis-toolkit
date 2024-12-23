@@ -15,7 +15,9 @@ function fetchModemAtdmaPreEq(event) {
     const AtdmaPreEqStatusTable = document.getElementById("AtdmaPreEqStatusTable");
     const AtdmaPreEqChartContainer = document.getElementById("AtdmaPreEqChartContainer");
     const InChannelChartContainer = document.getElementById("InChannelChartContainer");
+    const BarChartContainer = document.getElementById("ChannelContainer");
     AtdmaPreEqStatusTable.innerHTML = "";
+    ChannelContainer.innerHTML = "";
 
     // Fetch and populate modem status table
     fetch(statusUrl, { method: 'POST' })
@@ -55,6 +57,7 @@ function fetchModemAtdmaPreEq(event) {
                     // create charts
                     createAtdmaChart(atdmaPreEqData);
                     createInChannelChart(atdmaPreEqData);
+                    createBarCharts(atdmaPreEqData);
                 })
                 .catch(error => {
                     console.error('Error fetching ATDMA PreEq data:', error);
@@ -371,6 +374,140 @@ function createInChannelChart(data) {
         chart.update();
     });
 }
+
+// Function to create bar charts for tap_abs_db values
+function createBarCharts(data) {
+    const channelContainer = document.getElementById("ChannelContainer");
+    channelContainer.innerHTML = ""; // Clear previous content
+
+    // Sort channels by frequency
+    const sortedChannels = data.AtdmaPreEqData.sort((a, b) => a.frequency_hz - b.frequency_hz);
+
+    // Create a single table for all channel stats
+    const statsTable = document.createElement("table");
+    statsTable.className = "table table-bordered table-striped table-sm mt-4";
+    statsTable.innerHTML = `
+        <thead>
+            <tr>
+                <th>Channel ID</th>
+                <th>Frequency (MHz)</th>
+                <th>Width (MHz)</th>
+                <th>Tx Power (dBmV)</th>
+                <th>Microreflection Level (dB)</th>
+                <th>Pre MTTER (dB)</th>
+                <th>Post MTTER (dB)</th>
+                <th>MTC (dB)</th>
+                <th>MTR (dB)</th>
+                <th>NMTER (dB)</th>
+            </tr>
+        </thead>
+        <tbody>
+        </tbody>
+    `;
+
+    const tableBody = statsTable.querySelector("tbody");
+
+    // Iterate over sorted channels to populate stats and create bar charts
+    sortedChannels.forEach((channel, index) => {
+        if (!channel || !channel.pre_eq_measurements || channel.pre_eq_measurements.length === 0) {
+            console.warn(`Skipping invalid channel data at index ${index}`);
+            return;
+        }
+
+        // Extract the tap_abs_db values
+        const tapAbsDb = channel.pre_eq_measurements[0].tap_abs_db;
+        const minValue = Math.min(...tapAbsDb);
+
+        // Adjust values for bar heights
+        const adjustedTaps = tapAbsDb.map(value => value - minValue);
+        const measurements = channel.pre_eq_measurements[0];
+
+        // Add stats for this channel to the table
+        const row = document.createElement("tr");
+        row.innerHTML = `
+            <td>${channel.channel_id}</td>
+            <td>${(channel.frequency_hz / 1e6).toFixed(2)}</td>
+            <td>${(channel.width_hz / 1e6).toFixed(2)}</td>
+            <td>${channel.tx_power_dBmV}</td>
+            <td>${measurements.microreflection_level_db.toFixed(2)}</td>
+            <td>${measurements.pre_mtter_db.toFixed(2)}</td>
+            <td>${measurements.post_mtter_db.toFixed(2)}</td>
+            <td>${measurements.mtc_db.toFixed(2)}</td>
+            <td>${measurements.mtr_db.toFixed(2)}</td>
+            <td>${measurements.nmter_db.toFixed(2)}</td>
+        `;
+        tableBody.appendChild(row);
+
+        // Create a div for the bar chart
+        const chartDiv = document.createElement("div");
+        chartDiv.className = "mb-5 w-100";
+        chartDiv.innerHTML = `
+            <h5 class="mt-3">PreEq Tap Values for Channel: ${channel.channel_id} ${(channel.frequency_hz / 1e6).toFixed(2)} MHz (${(channel.width_hz / 1e6).toFixed(2)})</h5>
+            <div class="w-100" style="height: 400px;">
+                <canvas id="BarChart-${index}"></canvas>
+            </div>
+        `;
+        channelContainer.appendChild(chartDiv);
+
+        // Create the bar chart
+        const ctx = document.getElementById(`BarChart-${index}`).getContext("2d");
+        new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: tapAbsDb.map((_, i) => `Tap ${i}`),
+                datasets: [{
+                    label: `TAP ABS (Channel ${channel.channel_id})`,
+                    data: adjustedTaps,
+                    backgroundColor: "rgba(75, 192, 192, 0.6)",
+                    borderColor: "rgba(75, 192, 192, 1)",
+                    borderWidth: 1,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: `PreEq Tap Values for Channel ${channel.channel_id}`,
+                        font: { size: 16 }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(tooltipItem) {
+                                const originalValue = tapAbsDb[tooltipItem.dataIndex];
+                                return `Original: ${originalValue.toFixed(2)} dB`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: "Tap" }
+                    },
+                    y: {
+                        title: { display: true, text: "Amplitude (dB)" },
+                        ticks: {
+                            stepSize: 10,
+                            callback: function(value) {
+                                return (value + minValue).toFixed(0);
+                            }
+                        },
+                        beginAtZero: false
+                    }
+                }
+            }
+        });
+    });
+
+    // Insert the stats table at the beginning of the container
+    channelContainer.insertBefore(statsTable, channelContainer.firstChild);
+}
+
+
+
+
+
 
 
 
