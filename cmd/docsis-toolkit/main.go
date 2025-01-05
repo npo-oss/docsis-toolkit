@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/api"
 	"github.com/npo-oss/docsis-toolkit/internal/tftp"
@@ -70,7 +71,8 @@ func main() {
 			log.Fatalf("Could not initialize TFTP server: %v", err)
 		}
 	}
-
+	// Expose Prometheus metrics at /metrics
+	http.Handle("/metrics", promhttp.Handler())
 	// Handle API requests
 	http.Handle("/api/modem/", gzipMiddleware(http.HandlerFunc(api.ModemRouter)))
 	http.Handle("/api/cmts/", gzipMiddleware(http.HandlerFunc(api.CMTSRouter)))

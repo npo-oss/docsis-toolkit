@@ -43,6 +43,7 @@ type ModemAtdmaPreEqResponse struct {
 type FFTValues struct {
 	Frequencies float64 `json:"freq_in_MHz"` // Frequency in MHz
 	FFTAbsDB    float64 `json:"amplitude"`   // Amplitude in dB
+	FFTPhase    float64 `json:"phase"`       // Phase in radians
 }
 
 // TDR represents a detected echo in the tap response
@@ -319,11 +320,14 @@ func processTapData(tapValues []TapData, channelWidth int, txPower float64, chan
 	for k := 0; k < n; k++ {
 		frequency := ((float64(k)/nFloat*channelWidthFloat + 0.5*deltaFrequency) + (channelFrequencyFloat - halfChannelWidth)) / 1e6
 		fftDBValue := roundFloat((20*math.Log10(cmplx.Abs(fftResult[k])/fftPowerMean) + txPower), 4)
+		// Calculate the phase for this bin. This is very experimental
+		fftPhase := roundFloat(cmplx.Phase(fftResult[k]), 4)
 
 		// Append the calculated values to the fftValues slice
 		fftValues = append(fftValues, FFTValues{
 			Frequencies: frequency,
 			FFTAbsDB:    fftDBValue,
+			FFTPhase:    fftPhase,
 		})
 	}
 	// TTE: Total Tap Energy CM-GL-PNMP-V03 s6.3.5
@@ -346,8 +350,7 @@ func processTapData(tapValues []TapData, channelWidth int, txPower float64, chan
 	echos := FindEchos(absDB, MainTapId, channelWidthFloat)
 
 	return TapProcessedData{
-		AbsDB: absDB, // Normalized absolute values in dB
-		//AbsDBinv:  absDBinv,  // Normalized absolute values in dB
+		AbsDB:     absDB,     // Normalized absolute values in dB
 		FFTValues: fftValues, // FFT results with frequencies and amplitudes
 		MTE:       mte,
 		MTNA:      mtna,

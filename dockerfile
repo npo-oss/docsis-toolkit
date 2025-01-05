@@ -1,5 +1,5 @@
 # Use the official Go image as the builder
-FROM golang:1.21.11-alpine AS builder
+FROM golang:1.22.9-alpine AS builder
 
 # Set the working directory inside the container
 WORKDIR /app

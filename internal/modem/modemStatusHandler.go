@@ -1,14 +1,12 @@
 package modem
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
 
-	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
@@ -25,7 +23,6 @@ type ModemStatusResponse struct {
 	DocsDevSwAdminStatus       string `json:"docsDevSwAdminStatus"`
 	DocsDevSwOperStatus        string `json:"docsDevSwOperStatus"`
 	DocsDevSwCurrentVers       string `json:"docsDevSwCurrentVers"`
-	MacDomain                  string `json:"mac-domain"`
 	DocsIfDocsisBaseCapability string `json:"docsIfDocsisBaseCapability"`
 	DocsIfCmStatusValue        string `json:"docsIfCmStatusValue"`
 	CmMac                      string `json:"cm_mac"`
@@ -101,17 +98,6 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 		}
 	}
 
-	// Perform GetNext for docsIfCmCmtsAddress and parse the result
-	_, cmtsAddressValue, err := snmpGetNext(snmpClient, mib.DocsIfCmCmtsAddress)
-	if err != nil {
-		http.Error(w, "Failed to retrieve CMTS address", http.StatusInternalServerError)
-		return
-	}
-
-	// Parse docsIfCmCmtsAddress to extract mac-domain components
-	macDomain := parseMacDomain(cmtsAddressValue)
-	response.MacDomain = macDomain
-
 	// Locate the modem on the CMTS
 	location, err := modemLocator.LocateModem(cmMacBytes)
 	if err == nil {
@@ -127,30 +113,6 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 		log.Printf("Failed to send response: %v", err)
 		http.Error(w, "Failed to send response", http.StatusInternalServerError)
 	}
-}
-
-func parseMacDomain(value interface{}) string {
-	if val, ok := value.([]byte); ok && len(val) >= 6 {
-		// Check for the OUI "00-80-41"
-		oui := hex.EncodeToString(val[:3])
-		if oui == "008041" || oui == "0090f0" {
-			mdVC := int(val[3]) // 4th byte in decimal
-			mdVS := int(val[4]) // 5th byte in decimal
-			return fmt.Sprintf("%d:%d/0.0", mdVC, mdVS)
-		}
-		return fmt.Sprintf("No D3.1 MD: %s", oui)
-	}
-	return ""
-}
-
-// Helper function to perform SNMP GetNext request
-func snmpGetNext(snmp *gosnmp.GoSNMP, oid string) (string, interface{}, error) {
-	// Perform GetNext on a single OID
-	result, err := snmp.GetNext([]string{oid})
-	if err != nil || len(result.Variables) == 0 {
-		return "", nil, err
-	}
-	return result.Variables[0].Name, result.Variables[0].Value, nil
 }
 
 // Helper function to parse a hex-encoded string from SNMP response
