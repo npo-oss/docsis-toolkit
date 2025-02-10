@@ -32,6 +32,11 @@ func CMTSRouter(w http.ResponseWriter, r *http.Request) {
 	switch function {
 	case "status":
 		cmts.CMTSStatusHandler(w, r, hostname, cmtsConfig)
+	case "modemlist":
+		cmts.CMTSModemListHandler(w, r, hostname, cmtsConfig)
+	// Temp Handler for CM List.
+	case "modemlistdb":
+		cmts.CMTSModemListfromDBHandler(w, r, hostname, cmtsConfig)
 	default:
 		http.Error(w, "Unsupported function: "+function, http.StatusNotFound)
 	}

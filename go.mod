@@ -5,6 +5,7 @@ go 1.22.9
 require (
 	github.com/gosnmp/gosnmp v1.38.0
 	github.com/maddyblue/go-dsp v0.0.0-20180508042940-11479a337f12
+	github.com/mattn/go-sqlite3 v1.14.24
 	github.com/pin/tftp v2.1.0+incompatible
 	github.com/prometheus/client_golang v1.20.5
 	gopkg.in/yaml.v2 v2.4.0

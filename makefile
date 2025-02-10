@@ -7,6 +7,7 @@ all: build
 
 # Build the project
 build:
+	sqlc generate
 	go build -ldflags="-s -w" -o $(BINARY_NAME) $(BUILD_DIR)
 
 # Clean the build

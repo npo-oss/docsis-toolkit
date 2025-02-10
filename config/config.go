@@ -13,13 +13,15 @@ import (
 )
 
 type DefaultServerConfig struct {
-	Nameservers          []string `yaml:"nameservers"`
-	TFTPServer           string   `yaml:"tftp-server"`
-	TFTPMethod           string   `yaml:"tftp-method"`
-	HTTPPort             int      `yaml:"http-port"`
-	ServeFrontend        bool     `yaml:"serve-frontend"`
-	CMMacDiscoveryMethod string   `yaml:"cm-mac-discovery-method"` // "dns" or "snmp"
-	CMMacDiscoveryDNS    struct {
+	Nameservers           []string `yaml:"nameservers"`
+	TFTPServer            string   `yaml:"tftp-server"`
+	TFTPMethod            string   `yaml:"tftp-method"`
+	HTTPPort              int      `yaml:"http-port"`
+	ServeFrontend         bool     `yaml:"serve-frontend"`
+	CMTSDiscoveryInterval int      `yaml:"cmts-discovery-interval"`
+	CMTSDiscoveryCleanup  int      `yaml:"cmts-discovery-cleanup-hours"`
+	CMMacDiscoveryMethod  string   `yaml:"cm-mac-discovery-method"` // "dns" or "snmp"
+	CMMacDiscoveryDNS     struct {
 		DNSPrefix    string `yaml:"dns-prefix"`
 		DNSSuffix    string `yaml:"dns-suffix"`
 		DNSMacFormat string `yaml:"dns-mac-format"`
@@ -96,4 +98,5 @@ func LogDebug(message string, args ...interface{}) {
 // Initialize logger to output to console
 func init() {
 	log.SetOutput(os.Stdout)
+	log.SetFlags(log.Lmicroseconds)
 }

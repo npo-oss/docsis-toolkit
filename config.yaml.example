@@ -3,6 +3,13 @@ docsis-toolkit:
   http-port: 80
   serve-frontend: true
   tftp-server: 192.0.2.10
+  cmts-discovery-interval: 60
+  cmts-discovery-cleanup-hours: 10
+  cm-mac-discovery-method: "dns" # "dns" or "snmp" 
+  cm-mac-discovery-dns:
+    dns-prefix: "cm-"
+    dns-suffix: ".example.com."
+    dns-mac-format: "FF-FF-FF-FF-FF-FF"
   # Method Internal means the docsis-toolkit hosts its own tftp. http means that the PNM Data will get downloaded from a remote TFTP Serever via HTTP
   tftp-method: "internal" # Can be "http" or "local" or internal
   nameservers:

@@ -6,14 +6,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/cmts"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
-// RFDownChannel represents a single downstream channel
+// RFDownChannel represents a single downstream channel.
 type RFDownChannel struct {
 	ID               int      `json:"id"`
 	Type             string   `json:"type"`
@@ -29,7 +31,7 @@ type RFDownChannel struct {
 	RxMER            *float64 `json:"mer,omitempty"`
 }
 
-// RFUpChannel represents a single upstream channel
+// RFUpChannel represents a single upstream channel.
 type RFUpChannel struct {
 	ID              int      `json:"id"`
 	Type            string   `json:"type"`
@@ -42,252 +44,247 @@ type RFUpChannel struct {
 	RangingStatus   *float64 `json:"ranging_status,omitempty"`
 }
 
-// RfChannelResponse represents the response for the RF Channel handler
-type RfChannelResponse struct {
-	ModemID         string          `json:"modem_id"`
-	DocsDownChannel []RFDownChannel `json:"DocsDownChannel"`
-	DocsUpChannel   []RFUpChannel   `json:"DocsUpChannel,omitempty"` // Placeholder for upstream channels
+// MergedRFUpChannel is a superset of RFUpChannel and extended upstream data.
+type MergedRFUpChannel struct {
+	ID              int      `json:"id"`
+	Type            string   `json:"type"`
+	CenterFreqMhz   float64  `json:"center_freq_in_mhz"`
+	Power           *float64 `json:"power,omitempty"`
+	T3Timeout       *uint    `json:"t3_timeouts,omitempty"`
+	T4Timeout       *uint    `json:"t4_timeouts,omitempty"`
+	RangingAborteds *uint    `json:"ranging_aborteds,omitempty"`
+	RangingStatus   *float64 `json:"ranging_status,omitempty"`
+
+	// Extended fields.
+	CMTSUsID          int     `json:"cmts_us_id"`
+	RxPower           float64 `json:"rx_power"`
+	UsSNR             float64 `json:"us_snr"`
+	Unerroreds        int     `json:"unerroreds"`
+	Correcteds        int     `json:"correcteds"`
+	Uncorrectables    int     `json:"uncorrectables"`
+	BER               float64 `json:"ber"`
+	ModulationProfile float64 `json:"mod_prof"`
+	Width             float64 `json:"width,omitempty"`
 }
 
-// ModemRfChannelHandler handles requests for RF channels
+// RfChannelResponse represents the combined response.
+type RfChannelResponse struct {
+	ModemID         string                     `json:"modem_id"`
+	DocsDownChannel []RFDownChannel            `json:"DocsDownChannel"`
+	DocsUpChannel   []RFUpChannel              `json:"-"`
+	Extended        []cmts.ExtendedRFUpChannel `json:"-"`
+	MergedUpChannel []MergedRFUpChannel        `json:"DocsUpChannel,omitempty"`
+}
+
+// mergeUpChannels merges the base upstream channel slice with the extended data
+// by matching on CenterFreqMhz. If an extended entry exists for a given channel,
+// its extra fields are merged.
+func mergeUpChannels(bases []RFUpChannel, exts []cmts.ExtendedRFUpChannel) []MergedRFUpChannel {
+	// Build a map from center frequency to extended channel data.
+	extMap := make(map[float64]cmts.ExtendedRFUpChannel)
+	for _, e := range exts {
+		extMap[e.CenterFreqMhz] = e
+	}
+
+	merged := make([]MergedRFUpChannel, 0, len(bases))
+	for _, base := range bases {
+		mergedCh := MergedRFUpChannel{
+			ID:            base.ID,
+			Type:          base.Type,
+			CenterFreqMhz: base.CenterFreqMhz,
+			//Width:           base.Width,
+			Power:           base.Power,
+			T3Timeout:       base.T3Timeout,
+			T4Timeout:       base.T4Timeout,
+			RangingAborteds: base.RangingAborteds,
+			RangingStatus:   base.RangingStatus,
+		}
+		if ext, ok := extMap[base.CenterFreqMhz]; ok {
+			mergedCh.CMTSUsID = ext.CMTSUsID
+			mergedCh.RxPower = ext.RxPower
+			mergedCh.UsSNR = ext.UsSNR
+			mergedCh.Unerroreds = ext.Unerroreds
+			mergedCh.Correcteds = ext.Correcteds
+			mergedCh.Uncorrectables = ext.Uncorrectables
+			mergedCh.BER = ext.BER
+			mergedCh.ModulationProfile = ext.ModulationProfile
+			mergedCh.Width = ext.Width
+		}
+		merged = append(merged, mergedCh)
+	}
+	return merged
+}
+
+// ModemRfChannelHandler is the entrypoint for handling RF channel requests.
 func ModemRfChannelHandler(w http.ResponseWriter, r *http.Request, modemID string) {
-	// Initialize SNMP client
-	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
+	// Note: The third parameter is maxRepetitions (set to 10).
+	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default, uint32(10))
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
 		return
 	}
 	defer snmpClient.Conn.Close()
 
-	// Retrieve downstream channel frequency data
-	var downstreamChannels []RFDownChannel
-	dsResults, err := snmp.SNMPWalk(snmpClient, mib.DocsIfDownChannelFrequency)
+	// Fetch both upstream and downstream channels in one unified call.
+	resp, err := FetchRfChannel(snmpClient)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to perform SNMP walk: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Failed to fetch RF channel data: %v", err), http.StatusInternalServerError)
+		return
+	}
+	resp.ModemID = modemID
+
+	// Retrieve the extended upstream channel data.
+	ext, err := cmts.GetExtendedRFUpChannelsForModem(modemID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to fetch extended upstream channel data: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	for _, pdu := range dsResults {
-		if value, ok := pdu.Value.(int); ok {
-			parts := strings.Split(pdu.Name, ".")
-			channelID, err := strconv.Atoi(parts[len(parts)-1])
-			if err != nil {
-				config.LogDebug("Failed to parse channel ID from OID %s: %v", pdu.Name, err)
-				continue
-			}
+	// Merge upstream channel data based on CenterFreqMhz.
+	merged := mergeUpChannels(resp.DocsUpChannel, ext)
+	resp.MergedUpChannel = merged
 
-			channelType := "sc-qam"
-			if value == 0 {
-				channelType = "ofdm"
-			}
+	// Optionally, clear original DocsUpChannel if only merged data is desired.
+	// resp.DocsUpChannel = nil
 
-			downstreamChannels = append(downstreamChannels, RFDownChannel{
-				ID:            channelID,
-				Type:          channelType,
-				CenterFreqMhz: float64(value) / 1e6,
-			})
-		}
-	}
-
-	// Fetch additional data if downstream channels exist
-	if len(downstreamChannels) > 0 {
-		err = fetchDownstreamData(snmpClient, downstreamChannels)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to fetch downstream data: %v", err), http.StatusInternalServerError)
-			return
-		}
-	}
-	// Retrieve upstream channel frequency data
-	var upstreamChannels []RFUpChannel
-	usResults, err := snmp.SNMPWalk(snmpClient, mib.DocsIfUpChannelFrequency)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to perform SNMP walk: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	for _, pdu := range usResults {
-		if value, ok := pdu.Value.(int); ok {
-			parts := strings.Split(pdu.Name, ".")
-			channelID, err := strconv.Atoi(parts[len(parts)-1])
-			if err != nil {
-				config.LogDebug("Failed to parse channel ID from OID %s: %v", pdu.Name, err)
-				continue
-			}
-
-			channelType := "atdma"
-			if value == 0 {
-				channelType = "ofdma"
-			}
-
-			upstreamChannels = append(upstreamChannels, RFUpChannel{
-				ID:            channelID,
-				Type:          channelType,
-				CenterFreqMhz: float64(value) / 1e6,
-			})
-		}
-	}
-
-	// Fetch additional data if downstream channels exist
-	if len(upstreamChannels) > 0 {
-		err = fetchUptreamData(snmpClient, upstreamChannels)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to fetch downstream data: %v", err), http.StatusInternalServerError)
-			return
-		}
-	}
-
-	// Prepare response
-	response := RfChannelResponse{
-		ModemID:         modemID,
-		DocsDownChannel: downstreamChannels,
-		DocsUpChannel:   upstreamChannels, // Placeholder for upstream channels
-	}
-
+	// Send JSON response.
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(response); err != nil {
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to encode response: %v", err), http.StatusInternalServerError)
 	}
 }
 
-// fetchDownstreamData fetches additional details for downstream channels
-func fetchDownstreamData(snmpClient *gosnmp.GoSNMP, downstreamChannels []RFDownChannel) error {
-	// Define maps for storing SNMP data
-	channelWidths := make(map[int]float64)
-	channelModulations := make(map[int]int)
-	channelPowers := make(map[int]float64)
-	cwGood := make(map[int]uint64)
-	cwCorrected := make(map[int]uint64)
-	cwUncorrectable := make(map[int]uint64)
-	sigQRxMer := make(map[int]float64)
+// FetchRfChannel retrieves both downstream and upstream channel data.
+// It walks all relevant OIDs sequentially (logging the duration) and then merges
+// the results into channel structs. All OIDs are indexed by the same SNMP ifIndex.
+func FetchRfChannel(snmpClient *gosnmp.GoSNMP) (RfChannelResponse, error) {
+	// Prepare maps for downstream parameters.
+	downFreqMap := make(map[int]float64)
+	downWidthMap := make(map[int]float64)
+	downPowerMap := make(map[int]float64)
+	downCWGoodMap := make(map[int]uint64)
+	downCWCorrectedMap := make(map[int]uint64)
+	downCWUncorrectableMap := make(map[int]uint64)
+	downRxMerMap := make(map[int]float64)
 
-	// Define SNMP walks for each parameter
-	walks := []struct {
+	// Prepare maps for upstream parameters.
+	upFreqMap := make(map[int]float64)
+	upWidthMap := make(map[int]float64)
+	upPowerMap := make(map[int]float64)
+	upT3TimeoutMap := make(map[int]uint)
+	upT4TimeoutMap := make(map[int]uint)
+	upAbortedsMap := make(map[int]uint)
+	upRangingStatusMap := make(map[int]float64)
+
+	// Unified walk configuration.
+	type walkConfig struct {
 		oid       string
 		targetMap interface{}
 		scale     float64
-	}{
-		{mib.DocsIfDownChannelWidth, channelWidths, 1e6}, // Convert Hz to MHz
-		//{mib.DocsIfDownChannelModulation, channelModulations, 1}, // uncomment if needed
-		{mib.DocsIfDownChannelPower, channelPowers, 10}, // Scale by 10
-		{mib.DocsIfSigQExtUnerroreds, cwGood, 1},
-		{mib.DocsIfSigQExtCorrecteds, cwCorrected, 1},
-		{mib.DocsIfSigQExtUncorrectables, cwUncorrectable, 1},
-		{mib.DocsIf3SignalQualityExtRxMER, sigQRxMer, 10}, // Scale by 10
+	}
+	walks := []walkConfig{
+		//
+		// Upstream channels.
+		//
+		{oid: mib.DocsIfUpChannelFrequency, targetMap: upFreqMap, scale: 1e6},
+		//{oid: mib.DocsIfUpChannelWidth, targetMap: upWidthMap, scale: 1e6},
+		{oid: mib.DocsIf3CmStatusUsTxPower, targetMap: upPowerMap, scale: 10},
+		{oid: mib.DocsIf3CmStatusUsT3Timeouts, targetMap: upT3TimeoutMap, scale: 1},
+		{oid: mib.DocsIf3CmStatusUsT4Timeouts, targetMap: upT4TimeoutMap, scale: 1},
+		// Uncomment the next line if ranging aborteds are required.
+		// {oid: mib.DocsIf3CmStatusUsRangingAborteds, targetMap: upAbortedsMap, scale: 1},
+		{oid: mib.DocsIf3CmStatusUsRangingStatus, targetMap: upRangingStatusMap, scale: 1},
+		//
+		// Downstream channels.
+		//
+		{oid: mib.DocsIfDownChannelFrequency, targetMap: downFreqMap, scale: 1e6}, // Convert Hz to MHz.
+		// Uncomment the next line if width data is required.
+		// {oid: mib.DocsIfDownChannelWidth, targetMap: downWidthMap, scale: 1e6},
+		{oid: mib.DocsIfDownChannelPower, targetMap: downPowerMap, scale: 10},
+		{oid: mib.DocsIfSigQExtUnerroreds, targetMap: downCWGoodMap, scale: 1},
+		{oid: mib.DocsIfSigQExtCorrecteds, targetMap: downCWCorrectedMap, scale: 1},
+		{oid: mib.DocsIfSigQExtUncorrectables, targetMap: downCWUncorrectableMap, scale: 1},
+		{oid: mib.DocsIf3SignalQualityExtRxMER, targetMap: downRxMerMap, scale: 10},
 	}
 
-	// Perform all SNMP walks
-	for _, walk := range walks {
-		results, err := snmp.SNMPWalk(snmpClient, walk.oid)
+	// Start the timer for the walking step.
+	start := time.Now()
+
+	// Walk each OID sequentially and process the results immediately.
+	for _, w := range walks {
+		results, err := snmp.SNMPWalk(snmpClient, w.oid)
 		if err != nil {
-			return fmt.Errorf("failed to walk OID %s: %v", walk.oid, err)
+			return RfChannelResponse{}, fmt.Errorf("failed to walk OID %s: %v", w.oid, err)
 		}
 		for _, pdu := range results {
-			parseSnmpValueToMap(pdu, walk.targetMap, walk.scale)
+			parseSnmpValueToMap(pdu, w.targetMap, w.scale)
 		}
 	}
 
-	// Process the gathered data into downstreamChannels
-	for i, channel := range downstreamChannels {
-		if channel.Type == "sc-qam" {
-			if width, ok := channelWidths[channel.ID]; ok {
-				downstreamChannels[i].Width = &width
-			}
-			if modulation, ok := channelModulations[channel.ID]; ok {
-				downstreamChannels[i].Modulation = &modulation
-			}
-			if power, ok := channelPowers[channel.ID]; ok {
-				downstreamChannels[i].Power = &power
-			}
-			if rxMER, ok := sigQRxMer[channel.ID]; ok {
-				downstreamChannels[i].RxMER = &rxMER
-			}
+	// Log the duration of the walking step.
+	duration := time.Since(start)
+	config.LogDebug("RfChannel SNMP walking took: %v", duration)
 
-			good, goodOk := cwGood[channel.ID]
-			corrected, correctedOk := cwCorrected[channel.ID]
-			uncorrectable, uncorrectableOk := cwUncorrectable[channel.ID]
-
-			if goodOk && correctedOk && uncorrectableOk {
-				total := good + corrected + uncorrectable
-				if total > 0 {
-					berCorrected := float64(corrected) / float64(total)
-					berUncorrectable := float64(uncorrectable) / float64(total)
-					downstreamChannels[i].BERCorrected = &berCorrected
-					downstreamChannels[i].BERUncorrectable = &berUncorrectable
-					// not needed for output
-					//downstreamChannels[i].CWGood = &good
-					//downstreamChannels[i].CWCorrected = &corrected
-					//downstreamChannels[i].CWUncorrectable = &uncorrectable
+	// Build downstream channels.
+	var downChannels []RFDownChannel
+	for index, freq := range downFreqMap {
+		channelType := "sc-qam"
+		if freq == 0 {
+			channelType = "ofdm"
+		}
+		ch := RFDownChannel{
+			ID:            index,
+			Type:          channelType,
+			CenterFreqMhz: freq,
+			Width:         ptrIfExists(downWidthMap, index),
+			Power:         ptrIfExists(downPowerMap, index),
+			RxMER:         ptrIfExists(downRxMerMap, index),
+		}
+		// Calculate BER if all counter values are available.
+		if good, ok1 := downCWGoodMap[index]; ok1 {
+			if corrected, ok2 := downCWCorrectedMap[index]; ok2 {
+				if uncorrectable, ok3 := downCWUncorrectableMap[index]; ok3 {
+					total := good + corrected + uncorrectable
+					if total > 0 {
+						berCorrected := float64(corrected) / float64(total)
+						berUncorrectable := float64(uncorrectable) / float64(total)
+						ch.BERCorrected = &berCorrected
+						ch.BERUncorrectable = &berUncorrectable
+					}
 				}
 			}
 		}
+		downChannels = append(downChannels, ch)
 	}
 
-	return nil
+	// Build upstream channels.
+	var upChannels []RFUpChannel
+	for index, freq := range upFreqMap {
+		channelType := "atdma"
+		if freq == 0 {
+			channelType = "ofdma"
+		}
+		ch := RFUpChannel{
+			ID:              index,
+			Type:            channelType,
+			CenterFreqMhz:   freq,
+			Width:           ptrIfExists(upWidthMap, index),
+			Power:           ptrIfExists(upPowerMap, index),
+			T3Timeout:       ptrIfExists(upT3TimeoutMap, index),
+			T4Timeout:       ptrIfExists(upT4TimeoutMap, index),
+			RangingAborteds: ptrIfExists(upAbortedsMap, index),
+			RangingStatus:   ptrIfExists(upRangingStatusMap, index),
+		}
+		upChannels = append(upChannels, ch)
+	}
+
+	return RfChannelResponse{
+		DocsDownChannel: downChannels,
+		DocsUpChannel:   upChannels,
+	}, nil
 }
 
-// fetchUpstreamData fetches additional details for upstream channels
-func fetchUptreamData(snmpClient *gosnmp.GoSNMP, upstreamChannels []RFUpChannel) error {
-	// Define maps for storing SNMP data
-	channelWidths := make(map[int]float64)
-	channelPowers := make(map[int]float64)
-	channelT3Timeout := make(map[int]uint)
-	channelT4Timeout := make(map[int]uint)
-	channelRangingAborteds := make(map[int]uint)
-	channelRangingStatus := make(map[int]float64)
-
-	// Define SNMP walks for each parameter
-	walks := []struct {
-		oid       string
-		targetMap interface{}
-		scale     float64
-	}{
-		{mib.DocsIfUpChannelWidth, channelWidths, 1e6},    // Convert Hz to MHz
-		{mib.DocsIf3CmStatusUsTxPower, channelPowers, 10}, // Scale by 10
-		{mib.DocsIf3CmStatusUsT3Timeouts, channelT3Timeout, 1},
-		{mib.DocsIf3CmStatusUsT4Timeouts, channelT4Timeout, 1},
-		{mib.DocsIf3CmStatusUsRangingAborteds, channelRangingAborteds, 1},
-		{mib.DocsIf3CmStatusUsRangingStatus, channelRangingStatus, 1},
-	}
-
-	// Perform all SNMP walks
-	for _, walk := range walks {
-		results, err := snmp.SNMPWalk(snmpClient, walk.oid)
-		if err != nil {
-			return fmt.Errorf("failed to walk OID %s: %v", walk.oid, err)
-		}
-		for _, pdu := range results {
-			parseSnmpValueToMap(pdu, walk.targetMap, walk.scale)
-		}
-	}
-
-	// Process the gathered data into upstreamChannels
-	for i, channel := range upstreamChannels {
-		if channel.Type == "atdma" {
-			if width, ok := channelWidths[channel.ID]; ok {
-				upstreamChannels[i].Width = &width
-			}
-			if power, ok := channelPowers[channel.ID]; ok {
-				upstreamChannels[i].Power = &power
-			}
-			if t3timeout, ok := channelT3Timeout[channel.ID]; ok {
-				upstreamChannels[i].T3Timeout = &t3timeout
-			}
-			if t4timeout, ok := channelT4Timeout[channel.ID]; ok {
-				upstreamChannels[i].T4Timeout = &t4timeout
-			}
-			if rangingaborts, ok := channelRangingAborteds[channel.ID]; ok {
-				upstreamChannels[i].RangingAborteds = &rangingaborts
-			}
-			if rangingstatus, ok := channelRangingStatus[channel.ID]; ok {
-				upstreamChannels[i].RangingStatus = &rangingstatus
-			}
-		}
-	}
-
-	return nil
-}
-
-// parseSnmpValueToMap processes SNMP values into a map with appropriate scaling
+// parseSnmpValueToMap processes an SNMP PDU and stores the scaled value into the provided map.
 func parseSnmpValueToMap(pdu gosnmp.SnmpPDU, targetMap interface{}, scale float64) {
 	parts := strings.Split(pdu.Name, ".")
 	channelID, err := strconv.Atoi(parts[len(parts)-1])
@@ -322,4 +319,12 @@ func parseSnmpValueToMap(pdu gosnmp.SnmpPDU, targetMap interface{}, scale float6
 	default:
 		config.LogDebug("Unexpected SNMP value type for channel ID %d: %T", channelID, pdu.Value)
 	}
+}
+
+// ptrIfExists is a generic helper that returns a pointer to the value for the given key if it exists.
+func ptrIfExists[T any](m map[int]T, key int) *T {
+	if v, ok := m[key]; ok {
+		return &v
+	}
+	return nil
 }

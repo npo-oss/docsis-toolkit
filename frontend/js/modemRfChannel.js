@@ -100,9 +100,14 @@ function fetchModemRfChannel(event) {
                         <th>Channel Type</th>
                         <th>Frequency (MHz)</th>
                         <th>Width (MHz)</th>
-                        <th>Power (dBmV)</th>
+                        <th>Tx Power (dBmV)</th>
+                        <th>CMTS Rx Delta (dBmV)</th>
+                        <th>SNR</th>
                         <th>T3</th>
                         <th>T4</th>
+                        <th>Corr</th>
+                        <th>Uncorr</th>
+                        <th>Mod</th>
                         <th>Ranging Status</th>
                     </tr>
                 `;
@@ -115,8 +120,13 @@ function fetchModemRfChannel(event) {
                             <td>${channel.center_freq_in_mhz || '-'}</td>
                             <td>${channel.width || '-'}</td>
                             <td>${channel.power || '-'}</td>
+                            <td>${channel.rx_power !== undefined ? channel.rx_power : '-'}</td>
+                            <td>${channel.us_snr || '-'}</td>
                             <td>${channel.t3_timeouts || '-'}</td>
                             <td>${channel.t4_timeouts || '-'}</td>
+                            <td>${channel.correcteds !== undefined ? channel.correcteds.toExponential(2) : '-'}</td>
+                            <td>${channel.uncorrectables !== undefined ? channel.uncorrectables.toExponential(2) : '-'}</td>
+                            <td>${channel.mod_prof || '-'}</td>
                             <td>${channel.ranging_status || '-'}</td>
                         </tr>
                     `;

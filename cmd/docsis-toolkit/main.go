@@ -11,6 +11,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/api"
+	"github.com/npo-oss/docsis-toolkit/internal/collector"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
 	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
@@ -57,6 +59,18 @@ func main() {
 	if err := config.LoadConfig(*configPath); err != nil {
 		log.Fatalf("Could not load config: %v", err)
 	}
+
+	// Initialize the database
+	database, err := db.InitializeDB("docsis-toolkit.db")
+	if err != nil {
+		log.Fatalf("Failed to initialize database: %v", err)
+	}
+
+	// Create an instance of SQLC-generated Queries
+	queries := db.New(database)
+
+	// Start collector
+	go collector.RunCollector(queries)
 
 	// Check if the frontend should be served
 	if config.Config.DocsisToolkit.ServeFrontend {

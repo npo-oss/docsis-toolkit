@@ -6,257 +6,296 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
-// Updated response structure to include mac-domain and primaryDs_ifIndex
-type ModemStatusResponse struct {
-	ModemID                    string `json:"modem_id"`
-	SysDescr                   string `json:"sysDescr"`
-	DocsDevSerialNumber        string `json:"docsDevSerialNumber"`
-	DocsDevMaxCpe              uint   `json:"docsDevMaxCpe"`
-	DocsDevSwFilename          string `json:"docsDevSwFilename"`
-	DocsDevSwAdminStatus       string `json:"docsDevSwAdminStatus"`
-	DocsDevSwOperStatus        string `json:"docsDevSwOperStatus"`
-	DocsDevSwCurrentVers       string `json:"docsDevSwCurrentVers"`
+// ModemStatus holds all SNMP–derived fields.
+type ModemStatus struct {
+	ModemID              string `json:"modem_id"`
+	SysDescr             string `json:"sysDescr"`
+	DocsDevSerialNumber  string `json:"docsDevSerialNumber"`
+	DocsDevMaxCpe        uint   `json:"docsDevMaxCpe"`
+	DocsDevSwFilename    string `json:"docsDevSwFilename"`
+	DocsDevSwAdminStatus string `json:"docsDevSwAdminStatus"`
+	DocsDevSwOperStatus  string `json:"docsDevSwOperStatus"`
+	//DocsDevSwCurrentVers       string `json:"docsDevSwCurrentVers"`
 	DocsIfDocsisBaseCapability string `json:"docsIfDocsisBaseCapability"`
 	DocsIfCmStatusValue        string `json:"docsIfCmStatusValue"`
-	CmMac                      string `json:"cm_mac"`
-	modemLocator.ModemLocation        // Embedded ModemLocation struct from modemLocator
+	HWRev                      string `json:"hw_rev"`
+	Vendor                     string `json:"vendor"`
+	SWRev                      string `json:"docsDevSwCurrentVers"`
+	Model                      string `json:"model"`
 }
 
-// ModemStatusHandler fetches modem information and additional CMTS-related fields
+// ModemStatusResponse is the final response embedding SNMP status and modem location.
+type ModemStatusResponse struct {
+	ModemStatus
+	modemLocator.ModemLocation
+	CmMac string `json:"cm_mac"`
+}
+
+// ModemStatusHandler handles the HTTP request.
+// It retrieves SNMP status via FetchModemStatus, then queries the database for the modem location,
+// and combines both pieces into a final response.
 func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) {
-	//cmMacBytes, err := modemLocator.FindModemMac(modemID)
-	//if err != nil {
-	//	http.Error(w, fmt.Sprintf("Failed to locate MAC address for modem ID %s: %v", modemID, err), http.StatusInternalServerError)
-	//	return
-	//}
-	//config.LogDebug("Discovered MAC: %v", cmMacBytes)
+	startcomplete := time.Now()
+	// Create SNMP client.
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("SNMP connect error: %v", err), http.StatusInternalServerError)
 		return
 	}
 	defer snmpClient.Conn.Close()
 
-	// Define OIDs
-	oids := []string{
-		mib.SysDescr,
-		mib.DocsDevSerialNumber,
-		mib.DocsDevMaxCpe,
-		mib.DocsDevSwFilename,
-		mib.DocsDevSwAdminStatus,
-		mib.DocsDevSwOperStatus,
-		mib.DocsDevSwCurrentVers,
-		mib.DocsIfDocsisBaseCapability,
-		mib.DocsIfCmStatusValue,
-		mib.IfPhysAddress + ".2",
-	}
-
-	// Perform SNMP bulk request
-	result, err := snmpClient.Get(oids)
-	if err != nil || len(result.Variables) == 0 {
-		http.Error(w, "Failed to retrieve modem status", http.StatusInternalServerError)
+	// Fetch SNMP–derived modem status.
+	status, err := FetchModemStatus(snmpClient, modemID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to retrieve modem status: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	// Initialize response
-	response := ModemStatusResponse{ModemID: modemID}
-	//response.CmMac = parseMAC(cmMacBytes)
-	// Parse and map OID values to the response struct
-	var cmMacBytes []byte
-	for i, variable := range result.Variables {
-		switch oids[i] {
-		case mib.SysDescr:
-			response.SysDescr = parseString(variable.Value)
-		case mib.DocsDevSerialNumber:
-			response.DocsDevSerialNumber = parseString(variable.Value)
-		case mib.DocsDevMaxCpe:
-			response.DocsDevMaxCpe = parseUint(variable.Value)
-		case mib.DocsDevSwAdminStatus:
-			response.DocsDevSwAdminStatus = parseSwAdminStatus(parseInt(variable.Value))
-		case mib.DocsDevSwOperStatus:
-			response.DocsDevSwOperStatus = parseSwOperStatus(parseInt(variable.Value))
-		case mib.DocsDevSwFilename:
-			response.DocsDevSwFilename = parseString(variable.Value)
-		case mib.DocsDevSwCurrentVers:
-			response.DocsDevSwCurrentVers = parseString(variable.Value)
-		case mib.DocsIfDocsisBaseCapability:
-			response.DocsIfDocsisBaseCapability = parseDocsisBaseCapability(parseInt(variable.Value))
-		case mib.DocsIfCmStatusValue:
-			response.DocsIfCmStatusValue = parseCmStatusValue(parseInt(variable.Value))
-		case mib.IfPhysAddress + ".2":
-			if macBytes, ok := variable.Value.([]byte); ok {
-				cmMacBytes = macBytes
-				response.CmMac = parseMAC(macBytes)
+	// --- Database Lookup for Modem ---
+	var location modemLocator.ModemLocation
+	var CmMac string
+	database, err := db.OpenReadDB("docsis-toolkit.db")
+	if err != nil {
+		config.LogDebug("DB connection error: %v", err)
+	} else {
+		defer database.Close()
+		queries := db.New(database)
+		modemRow, err := queries.GetModemByCmIpWithMdName(r.Context(), modemID)
+		if err != nil {
+			config.LogDebug("Failed to retrieve modem from DB: %v", err)
+		} else {
+			location = modemLocator.ModemLocation{
+				CMTSHostname:  modemRow.CmtsHostname,
+				CMTSIndex:     int(modemRow.CmtsCmID),
+				CMTSMdIfIndex: int(modemRow.CmtsMdIfIndex),
+				CMTSMdIfName:  modemRow.CmtsMdIfName,
 			}
+			CmMac = fmt.Sprintf("%s:%s:%s:%s:%s:%s", modemRow.CmMac[0:2], modemRow.CmMac[2:4], modemRow.CmMac[4:6], modemRow.CmMac[6:8], modemRow.CmMac[8:10], modemRow.CmMac[10:12])
 		}
 	}
+	// --- End DB Lookup ---
 
-	// Locate the modem on the CMTS
-	location, err := modemLocator.LocateModem(cmMacBytes)
-	if err == nil {
-		// Embed the location details into the response
-		response.ModemLocation = *location
-	} else {
-		config.LogDebug("Failed to locate modem on CMTS: %v", err)
+	// Build final response embedding SNMP status and DB–derived location.
+	finalResponse := ModemStatusResponse{
+		ModemStatus:   status,
+		ModemLocation: location,
+		CmMac:         CmMac,
 	}
-
-	// Send JSON response
+	config.LogDebug("ModemStatusHandler took: %v for %s", time.Since(startcomplete), modemID)
+	// Send JSON response.
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(response); err != nil {
+	if err := json.NewEncoder(w).Encode(finalResponse); err != nil {
 		log.Printf("Failed to send response: %v", err)
 		http.Error(w, "Failed to send response", http.StatusInternalServerError)
 	}
 }
 
-// Helper function to parse a hex-encoded string from SNMP response
-//func parseHexString(value interface{}) string {
-//	if val, ok := value.([]byte); ok {
-//		return hex.EncodeToString(val)
-//	}
-//	return ""
-//}
+// FetchModemStatus queries SNMP for modem status fields (excluding location).
+func FetchModemStatus(snmpClient *gosnmp.GoSNMP, modemID string) (ModemStatus, error) {
+	var status ModemStatus
+	status.ModemID = modemID
 
-// Helper function to parse a string from SNMP response
-func parseString(value interface{}) string {
-	if val, ok := value.([]byte); ok {
-		return string(val)
+	// Mapping of OIDs to setter functions.
+	mappings := []struct {
+		oid    string
+		setter func(*ModemStatus, interface{})
+	}{
+		{oid: mib.SysDescr, setter: func(s *ModemStatus, val interface{}) {
+			if b, ok := val.([]byte); ok {
+				s.SysDescr = string(b)
+			}
+		}},
+		{oid: mib.DocsDevSerialNumber, setter: func(s *ModemStatus, val interface{}) {
+			if b, ok := val.([]byte); ok {
+				s.DocsDevSerialNumber = string(b)
+			}
+		}},
+		{oid: mib.DocsDevMaxCpe, setter: func(s *ModemStatus, val interface{}) {
+			switch v := val.(type) {
+			case uint:
+				s.DocsDevMaxCpe = v
+			case int:
+				s.DocsDevMaxCpe = uint(v)
+			}
+		}},
+		{oid: mib.DocsDevSwFilename, setter: func(s *ModemStatus, val interface{}) {
+			if b, ok := val.([]byte); ok {
+				s.DocsDevSwFilename = string(b)
+			}
+		}},
+		{oid: mib.DocsDevSwAdminStatus, setter: func(s *ModemStatus, val interface{}) {
+			if v, ok := val.(int); ok {
+				switch v {
+				case 1:
+					s.DocsDevSwAdminStatus = "upgradeFromMgt"
+				case 2:
+					s.DocsDevSwAdminStatus = "allowProvisioningUpgrade"
+				case 3:
+					s.DocsDevSwAdminStatus = "ignoreProvisioningUpgrade"
+				default:
+					s.DocsDevSwAdminStatus = "unknown"
+				}
+			}
+		}},
+		{oid: mib.DocsDevSwOperStatus, setter: func(s *ModemStatus, val interface{}) {
+			if v, ok := val.(int); ok {
+				switch v {
+				case 1:
+					s.DocsDevSwOperStatus = "inProgress"
+				case 2:
+					s.DocsDevSwOperStatus = "completeFromProvisioning"
+				case 3:
+					s.DocsDevSwOperStatus = "completeFromMgt"
+				case 4:
+					s.DocsDevSwOperStatus = "failed"
+				case 5:
+					s.DocsDevSwOperStatus = "other"
+				default:
+					s.DocsDevSwOperStatus = "unknown"
+				}
+			}
+		}},
+		//{oid: mib.DocsDevSwCurrentVers, setter: func(s *ModemStatus, val interface{}) {
+		//	if b, ok := val.([]byte); ok {
+		//		s.DocsDevSwCurrentVers = string(b)
+		//	}
+		//}},
+		{oid: mib.DocsIfDocsisBaseCapability, setter: func(s *ModemStatus, val interface{}) {
+			if v, ok := val.(int); ok {
+				switch v {
+				case 1:
+					s.DocsIfDocsisBaseCapability = "docsis10"
+				case 2:
+					s.DocsIfDocsisBaseCapability = "docsis11"
+				case 3:
+					s.DocsIfDocsisBaseCapability = "docsis20"
+				case 4:
+					s.DocsIfDocsisBaseCapability = "docsis30"
+				case 5:
+					s.DocsIfDocsisBaseCapability = "docsis31"
+				default:
+					s.DocsIfDocsisBaseCapability = "unknown"
+				}
+			}
+		}},
+		{oid: mib.DocsIfCmStatusValue, setter: func(s *ModemStatus, val interface{}) {
+			if v, ok := val.(int); ok {
+				switch v {
+				case 1:
+					s.DocsIfCmStatusValue = "other"
+				case 2:
+					s.DocsIfCmStatusValue = "notReady"
+				case 3:
+					s.DocsIfCmStatusValue = "notSynchronized"
+				case 4:
+					s.DocsIfCmStatusValue = "phySynchronized"
+				case 21:
+					s.DocsIfCmStatusValue = "dsTopologyResolutionInProgress"
+				case 5:
+					s.DocsIfCmStatusValue = "usParametersAcquired"
+				case 22:
+					s.DocsIfCmStatusValue = "rangingInProgress"
+				case 6:
+					s.DocsIfCmStatusValue = "rangingComplete"
+				case 14:
+					s.DocsIfCmStatusValue = "eaeInProgress"
+				case 15:
+					s.DocsIfCmStatusValue = "dhcpv4InProgress"
+				case 16:
+					s.DocsIfCmStatusValue = "dhcpv6InProgress"
+				case 7:
+					s.DocsIfCmStatusValue = "dhcpv4Complete"
+				case 17:
+					s.DocsIfCmStatusValue = "dhcpv6Complete"
+				case 8:
+					s.DocsIfCmStatusValue = "todEstablished"
+				case 9:
+					s.DocsIfCmStatusValue = "securityEstablished"
+				case 10:
+					s.DocsIfCmStatusValue = "configFileDownloadComplete"
+				case 18:
+					s.DocsIfCmStatusValue = "registrationInProgress"
+				case 11:
+					s.DocsIfCmStatusValue = "registrationComplete"
+				case 13:
+					s.DocsIfCmStatusValue = "accessDenied"
+				case 12:
+					s.DocsIfCmStatusValue = "operational"
+				case 19:
+					s.DocsIfCmStatusValue = "bpiInit"
+				case 20:
+					s.DocsIfCmStatusValue = "forwardingDisabled"
+				case 23:
+					s.DocsIfCmStatusValue = "rfMuteAll"
+				default:
+					s.DocsIfCmStatusValue = "unknown"
+				}
+			}
+		}},
 	}
-	return ""
+
+	// Build the OIDs slice.
+	var oids []string
+	for _, m := range mappings {
+		oids = append(oids, m.oid)
+	}
+	startTime := time.Now()
+	// Execute SNMP Get.
+	result, err := snmpClient.Get(oids)
+	if err != nil || len(result.Variables) == 0 {
+		return status, fmt.Errorf("failed to retrieve modem status via SNMP")
+	}
+
+	// Map SNMP variables.
+
+	for _, variable := range result.Variables {
+		for _, mapping := range mappings {
+			if strings.HasPrefix(variable.Name, mapping.oid) {
+				mapping.setter(&status, variable.Value)
+			}
+		}
+	}
+
+	// Extract extra details from SysDescr.
+	if idx1 := strings.Index(status.SysDescr, "<<"); idx1 != -1 {
+		if idx2 := strings.Index(status.SysDescr, ">>"); idx2 != -1 && idx2 > idx1 {
+			details := status.SysDescr[idx1+2 : idx2]
+			parts := strings.Split(details, ";")
+			for _, part := range parts {
+				part = strings.TrimSpace(part)
+				kv := strings.SplitN(part, ":", 2)
+				if len(kv) == 2 {
+					key := strings.TrimSpace(kv[0])
+					value := strings.TrimSpace(kv[1])
+					switch key {
+					case "HW_REV":
+						status.HWRev = value
+					case "VENDOR":
+						status.Vendor = value
+					case "SW_REV":
+						status.SWRev = value
+					case "MODEL":
+						status.Model = value
+					}
+				}
+			}
+		}
+	}
+
+	config.LogDebug("Getting and Mapping of SNMP values took: %v", time.Since(startTime))
+	return status, nil
 }
 
-// Helper function to parse unsigned integer
-func parseUint(value interface{}) uint {
-	if val, ok := value.(uint); ok {
-		return val
-	}
-	return 0
-}
-
-// Helper function to parse an integer
-func parseInt(value interface{}) int {
-	if val, ok := value.(int); ok {
-		return val
-	}
-	return 0
-}
-
-// Helper function to extract the index from OID string
-//
-//	func extractIndex(oid string) string {
-//		oidParts := strings.Split(oid, ".")
-//		return oidParts[len(oidParts)-1] // Get the last part
-//	}
-//
-// parseSwOperStatus maps integer values to DOCSIS software operational status descriptions
-func parseSwOperStatus(value int) string {
-	switch value {
-	case 1:
-		return "inProgress"
-	case 2:
-		return "completeFromProvisioning"
-	case 3:
-		return "completeFromMgt"
-	case 4:
-		return "failed"
-	case 5:
-		return "other"
-	default:
-		return "unknown"
-	}
-}
-
-// parseSwAdminStatus maps integer values to DOCSIS software administrative status descriptions
-func parseSwAdminStatus(value int) string {
-	switch value {
-	case 1:
-		return "upgradeFromMgt"
-	case 2:
-		return "allowProvisioningUpgrade"
-	case 3:
-		return "ignoreProvisioningUpgrade"
-	default:
-		return "unknown"
-	}
-}
-
-// parseDocsisBaseCapability maps integer values to DOCSIS versions
-func parseDocsisBaseCapability(value int) string {
-	switch value {
-	case 1:
-		return "docsis10"
-	case 2:
-		return "docsis11"
-	case 3:
-		return "docsis20"
-	case 4:
-		return "docsis30"
-	case 5:
-		return "docsis31"
-	default:
-		return "unknown"
-	}
-}
-
-// parseCmStatusValue maps integer values to CM status descriptions
-func parseCmStatusValue(value int) string {
-	switch value {
-	case 1:
-		return "other"
-	case 2:
-		return "notReady"
-	case 3:
-		return "notSynchronized"
-	case 4:
-		return "phySynchronized"
-	case 21:
-		return "dsTopologyResolutionInProgress"
-	case 5:
-		return "usParametersAcquired"
-	case 22:
-		return "rangingInProgress"
-	case 6:
-		return "rangingComplete"
-	case 14:
-		return "eaeInProgress"
-	case 15:
-		return "dhcpv4InProgress"
-	case 16:
-		return "dhcpv6InProgress"
-	case 7:
-		return "dhcpv4Complete"
-	case 17:
-		return "dhcpv6Complete"
-	case 8:
-		return "todEstablished"
-	case 9:
-		return "securityEstablished"
-	case 10:
-		return "configFileDownloadComplete"
-	case 18:
-		return "registrationInProgress"
-	case 11:
-		return "registrationComplete"
-	case 13:
-		return "accessDenied"
-	case 12:
-		return "operational"
-	case 19:
-		return "bpiInit"
-	case 20:
-		return "forwardingDisabled"
-	case 23:
-		return "rfMuteAll"
-	default:
-		return "unknown"
-	}
-}
 func parseMAC(value interface{}) string {
 	if macBytes, ok := value.([]byte); ok {
 		var macParts []string

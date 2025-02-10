@@ -10,9 +10,13 @@ import (
 )
 
 // NewSNMPClient initializes and returns an SNMP client based on the provided configuration
-func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig) (*gosnmp.GoSNMP, error) {
+func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig, maxRepOverride ...uint32) (*gosnmp.GoSNMP, error) {
 	config.LogDebug("Creating SNMP client for target: %s", ip)
 	config.LogDebug("Parsed SNMP Version: %s", snmpConfig.SNMPVersion)
+	maxRep := uint32(50)
+	if len(maxRepOverride) > 0 {
+		maxRep = maxRepOverride[0]
+	}
 
 	snmp := &gosnmp.GoSNMP{
 		Target:             ip,
@@ -21,6 +25,7 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig) (*gosnmp.GoS
 		Retries:            2,
 		ExponentialTimeout: true,
 		Community:          snmpConfig.ReadCommunity,
+		MaxRepetitions:     maxRep,
 	}
 
 	switch snmpConfig.SNMPVersion {
@@ -130,5 +135,27 @@ func SNMPWalk(snmp *gosnmp.GoSNMP, baseOID string) ([]gosnmp.SnmpPDU, error) {
 	}
 
 	config.LogDebug("SNMP Walk completed with %d results", len(results))
+	return results, nil
+}
+
+// SNMPBulkGet performs an SNMP GETBULK operation for multiple OIDs
+func SNMPBulkGet(snmp *gosnmp.GoSNMP, oids []string) ([]gosnmp.SnmpPDU, error) {
+	config.LogDebug("Performing SNMP Bulk Get on OIDs: %v", oids)
+
+	// Execute the SNMP GETBULK request
+	result, err := snmp.Get(oids)
+	if err != nil {
+		log.Printf("Error performing SNMP Bulk Get: %v", err)
+		return nil, err
+	}
+
+	// Store the retrieved SNMP data
+	var results []gosnmp.SnmpPDU
+	for _, variable := range result.Variables {
+		config.LogDebug("SNMP Bulk Get retrieved OID %s with value %v", variable.Name, variable.Value)
+		results = append(results, variable)
+	}
+
+	config.LogDebug("SNMP Bulk Get completed with %d results", len(results))
 	return results, nil
 }
