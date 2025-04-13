@@ -9,36 +9,47 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("modemOfdmConstLink").addEventListener("click", () => navigateToPage("modemOfdmConst"));
     document.getElementById("modemOfdmMerLink").addEventListener("click", () => navigateToPage("modemOfdmMer"));
     document.getElementById("modemRfChannelLink").addEventListener("click", () => navigateToPage("modemRfChannel"));
+    document.getElementById("modemFirmwareLink").addEventListener("click", () => navigateToPage("modemFirmware"));
 });
 
 // Function to initialize the page based on URL parameters
 function initializePageFromUrl() {
     const params = new URLSearchParams(window.location.search);
     const page = params.get("page") || "modemStatus";
+    const modemID = params.get("modemID") || "";
 
-    if (page === "modemStatus") {
-        loadModemStatus();
-    } else if (page === "modemDsSpectrum") {
-        loadModemDsSpectrum();
-    } else if (page === "modemOfdmaPreEq") {
-        loadModemOfdmaPreEq();
-    } else if (page === "modemAtdmaPreEq") {
-        loadModemAtdmaPreEq();
-    } else if (page === "modemUsPreEq") {
-        loadModemUsPreEq();
-    } else if (page === "modemOfdmConst") {
-        loadModemOfdmConstellation();
+    const pageMap = {
+        "modemStatus": loadModemStatus,
+        "modemDsSpectrum": loadModemDsSpectrum,
+        "modemOfdmaPreEq": loadModemOfdmaPreEq,
+        "modemAtdmaPreEq": loadModemAtdmaPreEq,
+        "modemUsPreEq": loadModemUsPreEq,
+        "modemOfdmConst": loadModemOfdmConstellation,
+        "modemOfdmMer": loadModemOfdmMer,
+        "modemRfChannel": loadModemRfChannel,
+        "modemFirmware": loadModemFirmware
+    };
 
-    } else if (page === "modemOfdmMer") {
-        loadModemOfdmMer();
-    } else if (page === "modemRfChannel") {
-        loadModemRfChannel();
+    // Call the loader function if it exists, otherwise default to modemStatus.
+    const loader = pageMap[page] || loadModemStatus;
+    loader();
+
+    // Auto-fill modem ID in the input field (if it exists)
+    const input = document.getElementById("modemId");
+    if (input) {
+        input.value = modemID;
     }
 }
 
+
 // Function to update the URL and navigate to a specific page
 function navigateToPage(page) {
-    const newUrl = `${window.location.origin}${window.location.pathname}?page=${page}`;
+    const params = new URLSearchParams(window.location.search);
+    const modemID = params.get("modemID");
+    let newUrl = `${window.location.origin}${window.location.pathname}?page=${page}`;
+    if (modemID) {
+        newUrl += `&modemID=${encodeURIComponent(modemID)}`;
+    }
     history.pushState({ page }, "", newUrl);
     initializePageFromUrl();
 }
@@ -270,6 +281,55 @@ function loadModemRfChannel() {
     });
 }
 
+function loadModemFirmware() {
+    const contentSection = document.getElementById("contentSection");
+    contentSection.innerHTML = `
+        <h1>Modem Firmware</h1>
+        <form id="modemFirmwareForm" class="form-inline">
+            <div class="input-group mb-3" style="width: 100%;">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" style="min-width: 70%;">
+                <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">Fetch</button>
+                </div>
+            </div>
+        </form>
+        <div id="modemStatusSection" class="mt-3">
+            <table id="modemStatusTable" class="table table-bordered table-sm">
+                <tbody></tbody>
+            </table>
+        </div>
+        <div id="firmwareSection" class="mt-3" style="display: none;">
+            <h2>Available Firmware</h2>
+            <div class="form-inline mb-3">
+                <label for="firmwareDropdown" class="mr-2">Firmware:</label>
+                <div class="input-group" style="width: 100%;">
+                    <select id="firmwareDropdown" class="form-control" style="min-width: 70%;"></select>
+                    <div class="input-group-append">
+                        <button id="updateFirmwareBtn" class="btn btn-success">Update Firmware</button>
+                    </div>
+                </div>
+            </div>
+            <table id="firmwareTable" class="table table-bordered table-sm">
+                <thead>
+                    <tr>
+                        <th>Version</th>
+                        <th>Filename</th>
+                        <th>Comment</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    `;
+
+    loadScript("/js/modemFirmware.js", () => {
+        document.getElementById("modemFirmwareForm").addEventListener("submit", fetchFirmwareAndStatus);
+        document.getElementById("updateFirmwareBtn").addEventListener("click", updateFirmware);
+    });
+}
+
+
+
 
 // Helper function to load a script dynamically
 function loadScript(url, callback) {
@@ -278,6 +338,16 @@ function loadScript(url, callback) {
     script.onload = callback;
     document.body.appendChild(script);
 }
+
+function updateUrlWithModemID(modemId) {
+    const params = new URLSearchParams(window.location.search);
+    params.set("modemID", modemId);
+    // Keep the current page parameter (or default to "modemStatus")
+    const page = params.get("page") || "modemStatus";
+    const newUrl = `${window.location.pathname}?page=${page}&modemID=${encodeURIComponent(modemId)}`;
+    history.pushState({ page }, "", newUrl);
+}
+
 
 // Manage browser back/forward navigation
 window.addEventListener("popstate", (event) => {

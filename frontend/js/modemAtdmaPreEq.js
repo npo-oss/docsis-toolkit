@@ -7,6 +7,7 @@ function fetchModemAtdmaPreEq(event) {
         alert("Please enter a valid Modem ID.");
         return;
     }
+    updateUrlWithModemID(modemId);
 
     const statusUrl = `/api/modem/${modemId}/status`;
     const atdmaPreEqUrl = `/api/modem/${modemId}/atdmapreeq`;

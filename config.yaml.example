@@ -9,7 +9,7 @@ docsis-toolkit:
   cm-mac-discovery-dns:
     dns-prefix: "cm-"
     dns-suffix: ".example.com."
-    dns-mac-format: "FF-FF-FF-FF-FF-FF"
+    dns-mac-format: "FF-FF-FF-FF-FF-FF" # e.g. "FF-FF-FF-FF-FF-FF", "FFFF.FFFF.FFFF", or "FF:FF:FF:FF:FF:FF"
   # Method Internal means the docsis-toolkit hosts its own tftp. http means that the PNM Data will get downloaded from a remote TFTP Serever via HTTP
   tftp-method: "internal" # Can be "http" or "local" or internal
   nameservers:

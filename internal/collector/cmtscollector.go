@@ -143,8 +143,9 @@ func parseMAC(value []byte) string {
 	return fmt.Sprintf("%02X%02X%02X%02X%02X%02X", value[0], value[1], value[2], value[3], value[4], value[5])
 }
 
-// RetrieveCMTSIfTable walks the IfName MIB to get all interface indexes and names for a CMTS.
-func RetrieveCMTSIfTable(ctx context.Context, q *db.Queries, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
+// RetrieveCMTSIfTable walks the IfName MIB to get all interface indexes and names for a CMTS,
+// then writes the data into the DB using DBExt function.
+func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
 	log.Printf("Retrieving ifTable from CMTS: %s", hostname)
 
 	// Initialize SNMP client
@@ -160,6 +161,7 @@ func RetrieveCMTSIfTable(ctx context.Context, q *db.Queries, hostname string, cm
 		return fmt.Errorf("failed to retrieve IfName values: %w", err)
 	}
 
+	dbExt := db.GetDBExt()
 	// Process retrieved IfName values
 	for _, pdu := range ifNameResults {
 		// Extract ifIndex from OID
@@ -176,8 +178,8 @@ func RetrieveCMTSIfTable(ctx context.Context, q *db.Queries, hostname string, cm
 			ifName = string(val)
 		}
 
-		// Store result in database
-		err = q.InsertOrUpdateIfTable(ctx, db.InsertOrUpdateIfTableParams{
+		// Use DBExt to store the ifTable entry.
+		err = dbExt.InsertOrUpdateIfTable(ctx, db.InsertOrUpdateIfTableParams{
 			CmtsHostname: hostname,
 			Ifindex:      int64(ifIndex),
 			Ifname:       ifName,
@@ -192,7 +194,7 @@ func RetrieveCMTSIfTable(ctx context.Context, q *db.Queries, hostname string, cm
 }
 
 // RetrieveCMTSDsChannelTable queries SNMP for Docsis downchannel configuration and writes the results to the DB.
-func RetrieveCMTSDsChannelTable(ctx context.Context, q *db.Queries, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
+func RetrieveCMTSDsChannelTable(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
 	log.Printf("Retrieving DS channel table from CMTS: %s", hostname)
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig, uint32(30))
 	if err != nil {
@@ -244,6 +246,7 @@ func RetrieveCMTSDsChannelTable(ctx context.Context, q *db.Queries, hostname str
 		results[f.key] = m
 	}
 
+	dbExt := db.GetDBExt()
 	// Loop over the channel IDs and update the DB.
 	for ifIndex, chId := range results["id"] {
 		// OFDM Channels have a zero value response in the downChannelTable for everything exept id.
@@ -251,7 +254,7 @@ func RetrieveCMTSDsChannelTable(ctx context.Context, q *db.Queries, hostname str
 		if results["width"][ifIndex] == 0 {
 			continue // skip further processing of OFDM-Channels
 		}
-		err = q.InsertOrUpdateDsChannelTable(ctx, db.InsertOrUpdateDsChannelTableParams{
+		err = dbExt.InsertOrUpdateDsChannelTable(ctx, db.InsertOrUpdateDsChannelTableParams{
 			CmtsHostname: hostname,
 			Ifindex:      int64(ifIndex),
 			ChType:       1, // Fixed for Docsis QAM downchannels. OFDM handled elsewhere
@@ -270,7 +273,7 @@ func RetrieveCMTSDsChannelTable(ctx context.Context, q *db.Queries, hostname str
 }
 
 // RetrieveCMTSUsChannelTable queries SNMP for Docsis upchannel configuration and writes the results to the DB.
-func RetrieveCMTSUsChannelTable(ctx context.Context, q *db.Queries, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
+func RetrieveCMTSUsChannelTable(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
 	log.Printf("Retrieving US channel table from CMTS: %s", hostname)
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig, uint32(30))
 	if err != nil {
@@ -326,9 +329,10 @@ func RetrieveCMTSUsChannelTable(ctx context.Context, q *db.Queries, hostname str
 		results[f.key] = m
 	}
 
+	dbExt := db.GetDBExt()
 	// Insert/update each upstream channel into the DB.
 	for ifIndex, chId := range results["id"] {
-		err = q.InsertOrUpdateUsChannelTable(ctx, db.InsertOrUpdateUsChannelTableParams{
+		err = dbExt.InsertOrUpdateUsChannelTable(ctx, db.InsertOrUpdateUsChannelTableParams{
 			CmtsHostname: hostname,
 			Ifindex:      int64(ifIndex),
 			ChType:       2, // Docsis upstream channel type fixed to 2.
@@ -351,7 +355,7 @@ func RetrieveCMTSUsChannelTable(ctx context.Context, q *db.Queries, hostname str
 // The SNMP OID is of the form:
 //
 //	mib.DocsIf3MdUsToDsChMappingMdIfIndex.<us_ifIndex>.<ds_ifIndex>.<md_ifIndex>
-func RetrieveCMTSChannelMapping(ctx context.Context, q *db.Queries, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
+func RetrieveCMTSChannelMapping(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
 	log.Printf("Retrieving channel mapping from CMTS: %s", hostname)
 
 	// Initialize SNMP client.
@@ -367,6 +371,7 @@ func RetrieveCMTSChannelMapping(ctx context.Context, q *db.Queries, hostname str
 		return fmt.Errorf("failed to walk %s: %w", mib.DocsIf3MdUsToDsChMappingMdIfIndex, err)
 	}
 
+	dbExt := db.GetDBExt()
 	// Process each returned PDU.
 	for _, pdu := range mappingResults {
 		// Remove the prefix to get the indices string.
@@ -395,7 +400,7 @@ func RetrieveCMTSChannelMapping(ctx context.Context, q *db.Queries, hostname str
 		}
 
 		// Insert or update the mapping in the database.
-		err = q.InsertOrUpdateChannelMappingTable(ctx, db.InsertOrUpdateChannelMappingTableParams{
+		err = dbExt.InsertOrUpdateChannelMappingTable(ctx, db.InsertOrUpdateChannelMappingTableParams{
 			CmtsHostname: hostname,
 			UsIfindex:    int64(usIfIndex),
 			DsIfindex:    int64(dsIfIndex),
@@ -411,11 +416,9 @@ func RetrieveCMTSChannelMapping(ctx context.Context, q *db.Queries, hostname str
 }
 
 // SaveOrUpdateModem stores or updates a modem entry in the database
-func SaveOrUpdateModem(ctx context.Context, q *db.Queries, cmtsName string, modem CMTSModem) error {
-	db.DbLock.Lock()
-	defer db.DbLock.Unlock()
-
-	err := q.InsertOrUpdateModem(ctx, db.InsertOrUpdateModemParams{
+func SaveOrUpdateModem(ctx context.Context, cmtsName string, modem CMTSModem) error {
+	dbExt := db.GetDBExt()
+	err := dbExt.InsertOrUpdateModem(ctx, db.InsertOrUpdateModemParams{
 		CmtsHostname:  cmtsName,
 		CmtsCmID:      int64(modem.CMTS_CMID),
 		CmMac:         modem.MacAddress,
@@ -429,7 +432,8 @@ func SaveOrUpdateModem(ctx context.Context, q *db.Queries, cmtsName string, mode
 }
 
 // GetAllModems retrieves all modems for a specific CMTS
-func GetAllModems(ctx context.Context, q *db.Queries, cmtsName string) ([]CMTSModem, error) {
+func GetAllModems(ctx context.Context, cmtsName string) ([]CMTSModem, error) {
+	q := db.GetDBExt().Queries
 	rows, err := q.GetAllModemsByCMTS(ctx, cmtsName)
 	if err != nil {
 		return nil, err
@@ -449,15 +453,15 @@ func GetAllModems(ctx context.Context, q *db.Queries, cmtsName string) ([]CMTSMo
 }
 
 // CleanupStaleModems removes modems that haven't been updated recently.
-func CleanupStaleModems(ctx context.Context, q *db.Queries) error {
+func CleanupStaleModems(ctx context.Context) error {
 	// Convert CMTSDiscoveryCleanup (hours) to seconds
 	cleanupThresholdSec := int64(config.Config.DocsisToolkit.CMTSDiscoveryCleanup * 3600)
 
 	// Calculate threshold timestamp for deletion
 	staleThreshold := time.Now().Unix() - cleanupThresholdSec
-
+	dbExt := db.GetDBExt()
 	// Execute DELETE query
-	err := q.DeleteStaleModems(ctx, staleThreshold)
+	err := dbExt.DeleteStaleModems(ctx, staleThreshold)
 	if err != nil {
 		return fmt.Errorf("error cleaning up stale modems: %w", err)
 	}
@@ -466,11 +470,12 @@ func CleanupStaleModems(ctx context.Context, q *db.Queries) error {
 }
 
 // CleanupStaleIfEntries removes old IfTable entries.
-func CleanupStaleIfEntries(ctx context.Context, q *db.Queries) error {
+func CleanupStaleIfEntries(ctx context.Context) error {
 	cleanupThresholdSec := int64(config.Config.DocsisToolkit.CMTSDiscoveryCleanup * 3600)
 	staleThreshold := time.Now().Unix() - cleanupThresholdSec
 
-	err := q.DeleteStaleIfEntries(ctx, staleThreshold)
+	dbExt := db.GetDBExt()
+	err := dbExt.DeleteStaleIfEntries(ctx, staleThreshold)
 	if err != nil {
 		return fmt.Errorf("error cleaning up stale interface entries: %w", err)
 	}

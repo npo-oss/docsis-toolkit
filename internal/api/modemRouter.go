@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"math/rand"
 	"net"
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/modem"
@@ -23,43 +24,86 @@ const (
 
 // getModemAddress converts a given modem ID in IP, hostname, or MAC address format to the expected hostname format
 func getModemAddress(modemID string) (string, error) {
-	// Regular expressions for different MAC address formats
-	colonMac := regexp.MustCompile(`^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$`)
-	dotMac := regexp.MustCompile(`^([0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$`)
-	dashMac := regexp.MustCompile(`^([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}$`)
-
-	// Check if modemID matches any MAC address format
-	switch {
-	case colonMac.MatchString(modemID):
-		modemID = strings.ReplaceAll(modemID, ":", "-")
-	case dotMac.MatchString(modemID):
-		modemID = strings.ReplaceAll(modemID, ".", "")
-		modemID = fmt.Sprintf("%s-%s-%s-%s-%s-%s", modemID[0:2], modemID[2:4], modemID[4:6], modemID[6:8], modemID[8:10], modemID[10:])
-	case dashMac.MatchString(modemID):
-		// Already in dashed format, no conversion needed
-	default:
-		// If it doesn’t match a MAC address format, assume it’s an IP/hostname
+	// If modemID is a valid IP, return unchanged.
+	if ip := net.ParseIP(modemID); ip != nil {
 		return modemID, nil
 	}
 
-	// Format MAC-based hostname
-	return fmt.Sprintf("cm-%s.example.com", modemID), nil
+	// Define regex patterns for known MAC address formats.
+	colonMac := regexp.MustCompile(`^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$`)
+	dotMac := regexp.MustCompile(`^([0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$`)
+	dashMac := regexp.MustCompile(`^([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}$`)
+	plainMac := regexp.MustCompile(`^[0-9A-Fa-f]{12}$`)
+
+	// If modemID does not match any of the known MAC formats, assume it's an FQDN/hostname.
+	if !colonMac.MatchString(modemID) && !dotMac.MatchString(modemID) && !dashMac.MatchString(modemID) && !plainMac.MatchString(modemID) {
+		return modemID, nil
+	}
+
+	// Normalize: remove all non-hex characters and convert to uppercase.
+	normalizedMAC := regexp.MustCompile(`[^0-9A-Fa-f]`).ReplaceAllString(modemID, "")
+	normalizedMAC = strings.ToUpper(normalizedMAC)
+	if len(normalizedMAC) != 12 {
+		return "", fmt.Errorf("invalid MAC address: %s", modemID)
+	}
+
+	// Determine desired output format from configuration.
+	// For example, config may contain "dns-mac-format": "FF-FF-FF-FF-FF-FF" or "FFFF.FFFF.FFFF"
+	fmtStr := config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSMacFormat
+	var groupSize int
+	var sep string
+
+	switch {
+	case strings.Contains(fmtStr, "-"):
+		groupSize = 2
+		sep = "-"
+	case strings.Contains(fmtStr, ":"):
+		groupSize = 2
+		sep = ":"
+	case strings.Contains(fmtStr, "."):
+		groupSize = 4
+		sep = "."
+	default:
+		// If no recognizable separator is present, return normalized MAC as is.
+		return fmt.Sprintf("%s%s%s",
+			config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSPrefix,
+			normalizedMAC,
+			config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSSuffix), nil
+	}
+
+	// Split normalized MAC into groups and join with the desired separator.
+	var groups []string
+	for i := 0; i < len(normalizedMAC); i += groupSize {
+		groups = append(groups, normalizedMAC[i:i+groupSize])
+	}
+	formattedMAC := strings.Join(groups, sep)
+
+	// Return the final modem address with configured DNS prefix and suffix.
+	return fmt.Sprintf("%s%s%s",
+		config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSPrefix,
+		formattedMAC,
+		config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSSuffix), nil
 }
 
 // resolveModemAddress attempts to resolve the modemID to an IP address with retries
 func resolveModemAddress(modemID string) (string, error) {
 	// Format the modem ID if it's a MAC address
-	if strings.ContainsAny(modemID, ":-.") {
-		modemID, _ = getModemAddress(modemID)
-	}
+	modemID, _ = getModemAddress(modemID)
 
-	// Randomly select a nameserver from the configuration
+	// Get nameservers from config.
 	nameservers := config.Config.DocsisToolkit.Nameservers
 	if len(nameservers) == 0 {
 		return "", fmt.Errorf("no nameservers configured")
 	}
-	rand.Seed(time.Now().UnixNano())
-	selectedNameserver := nameservers[rand.Intn(len(nameservers))]
+	var (
+		nsIndex int
+		nsMu    sync.Mutex
+	)
+	// Use round-robin to select a nameserver.
+	nsMu.Lock()
+	selectedNameserver := nameservers[nsIndex%len(nameservers)]
+	nsIndex++
+	nsMu.Unlock()
 
 	// Create a custom DNS resolver with the selected nameserver
 	resolver := &net.Resolver{
@@ -73,14 +117,12 @@ func resolveModemAddress(modemID string) (string, error) {
 	// Perform DNS resolution with retries
 	var ip string
 	for attempt := 1; attempt <= dnsRetryCount; attempt++ {
-		// Attempt DNS resolution
 		ips, err := resolver.LookupIP(context.Background(), "ip", modemID)
 		if err == nil && len(ips) > 0 {
 			ip = ips[0].String()
-			break // Success, exit loop
+			break
 		}
 
-		// Log the error and retry after a delay
 		log.Printf("DNS resolution attempt %d for %s using %s failed: %v", attempt, modemID, selectedNameserver, err)
 		if attempt < dnsRetryCount {
 			time.Sleep(dnsRetryInterval)
@@ -124,6 +166,12 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 	switch function {
 	case "status":
 		modem.ModemStatusHandler(w, r, resolvedIP)
+	case "avaliableFW":
+		modem.ModemAvaliableFwUpdateHandler(w, r, resolvedIP)
+	//case "updateFW":
+	//	fwString := queryParams["fwString"].(string)
+	//	fmt.Println(fwString)
+	//	modem.ModemFwUpdateHandler(w, r, resolvedIP, fwString)
 	case "location":
 		modem.ModemLocationHandler(w, r, resolvedIP)
 	case "rfchannel":
@@ -166,6 +214,16 @@ func parseAndSanitizeQueryParams(queryParams map[string][]string, function strin
 					sanitized["force_tftp"] = false
 				}
 			}
+		case "fwupdate":
+			// For firmware update, we expect a key "fwString" that must only contain printable characters.
+			if key == "fwString" {
+				for _, r := range value {
+					if !unicode.IsPrint(r) {
+						return nil, fmt.Errorf("fwString contains non-printable character: %q", r)
+					}
+				}
+				sanitized["fwString"] = value
+			}
 			//} else if key == "timeout" {
 			//	// Convert timeout to an integer
 			//	timeout, err := strconv.Atoi(value)
@@ -178,6 +236,10 @@ func parseAndSanitizeQueryParams(queryParams map[string][]string, function strin
 			// Do nothing
 		}
 	}
-
+	if function == "fwupdate" {
+		if _, ok := sanitized["fwString"]; !ok {
+			sanitized["fwString"] = ""
+		}
+	}
 	return sanitized, nil
 }

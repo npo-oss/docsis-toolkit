@@ -7,6 +7,7 @@ function fetchModemRfChannel(event) {
         alert("Please enter a valid Modem ID.");
         return;
     }
+    updateUrlWithModemID(modemId);
 
     const statusUrl = `/api/modem/${modemId}/status`;
     const rfChannelUrl = `/api/modem/${modemId}/rfchannel`;

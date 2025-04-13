@@ -16,6 +16,7 @@ type DefaultServerConfig struct {
 	Nameservers           []string `yaml:"nameservers"`
 	TFTPServer            string   `yaml:"tftp-server"`
 	TFTPMethod            string   `yaml:"tftp-method"`
+	ModemFWTFTPServer     string   `yaml:"modem-fw-tftp-server"`
 	HTTPPort              int      `yaml:"http-port"`
 	ServeFrontend         bool     `yaml:"serve-frontend"`
 	CMTSDiscoveryInterval int      `yaml:"cmts-discovery-interval"`
@@ -44,7 +45,21 @@ type SNMPConfig struct {
 	DocsisToolkit DefaultServerConfig          `yaml:"docsis-toolkit"`
 	Default       DefaultSNMPConfig            `yaml:"default"`
 	CMTS          map[string]DefaultSNMPConfig `yaml:"cmts"` // Change to map
+	ModemFirmware []ModemFirmware              `yaml:"modem-firmware"`
 	Debug         bool                         `yaml:"debug"`
+}
+type ModemFirmware struct {
+	Model     string          `yaml:"model"`
+	Current   string          `yaml:"current"`   // the preferred, most recent firmware
+	Firmwares []FirmwareEntry `yaml:"firmwares"` // list of firmwares for this model
+}
+
+type FirmwareEntry struct {
+	Version     string `yaml:"version"`
+	Filename    string `yaml:"filename"`
+	UpgradePath string `yaml:"upgrade-path"` // either "current" or a specific firmware version
+	Available   bool   `yaml:"avaliable"`    // note: "avaliable" as in your YAML
+	Comment     string `yaml:"comment"`
 }
 
 var Config SNMPConfig
@@ -71,6 +86,7 @@ func LoadConfig(filename string) error {
 	LogDebug("Nameservers: %v", Config.DocsisToolkit.Nameservers)
 	LogDebug("CMTS configurations: %+v", Config.CMTS)
 	LogDebug("TFTP Server + HTTP Server: %v", Config.DocsisToolkit.TFTPServer)
+	LogDebug("ModemFirmwares: %+v", Config.ModemFirmware)
 	return nil
 }
 

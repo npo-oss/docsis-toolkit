@@ -7,6 +7,7 @@ function fetchModemStatus(event) {
         alert("Please enter a valid Modem ID.");
         return;
     }
+    updateUrlWithModemID(modemId);
 
     const url = `/api/modem/${modemId}/status`;
     const modemStatusTable = document.getElementById("modemStatusTable");

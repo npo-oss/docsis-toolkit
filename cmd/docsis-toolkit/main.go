@@ -45,6 +45,8 @@ func (w gzipResponseWriter) Write(b []byte) (int, error) {
 	return w.Writer.Write(b)
 }
 
+var dbExt *db.DBExt
+
 func main() {
 	// Define command-line flags
 	configPath := flag.String("c", "config.yaml", "Path to the configuration file")
@@ -67,10 +69,12 @@ func main() {
 	}
 
 	// Create an instance of SQLC-generated Queries
-	queries := db.New(database)
+	dbExt = db.NewDBExt(database)
 
+	// Collect once on startup
+	collector.Collector()
 	// Start collector
-	go collector.RunCollector(queries)
+	go collector.RunCollector()
 
 	// Check if the frontend should be served
 	if config.Config.DocsisToolkit.ServeFrontend {

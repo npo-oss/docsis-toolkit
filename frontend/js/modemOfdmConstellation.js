@@ -7,6 +7,7 @@ function fetchModemOfdmConstellation(event) {
         alert("Please enter a valid Modem ID.");
         return;
     }
+    updateUrlWithModemID(modemId);
 
     const statusUrl = `/api/modem/${modemId}/status`;
     const ofdmConstUrl = `/api/modem/${modemId}/ofdmconst`;

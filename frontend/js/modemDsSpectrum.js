@@ -7,6 +7,7 @@ function fetchModemDsSpectrum(event) {
         alert("Please enter a valid Modem ID.");
         return;
     }
+    updateUrlWithModemID(modemId);
 
     // URLs for both status and spectrum data
     const statusUrl = `/api/modem/${modemId}/status`;
