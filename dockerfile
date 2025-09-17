@@ -1,5 +1,5 @@
 # Use the official Go image (Debian‑based) as the builder
-FROM golang:1.22.9-bookworm AS builder
+FROM golang:1.25.1-bookworm AS builder
 
 # Set the working directory inside the container
 WORKDIR /app

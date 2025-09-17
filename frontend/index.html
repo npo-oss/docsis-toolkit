@@ -6,45 +6,7 @@
     <title>DOCSIS Toolkit</title>
     <link rel="icon" type="image/x-icon" href="DOCSIS-192px-8col.png">
     <link rel="stylesheet" href="css/bootstrap.min.css">
-    <style>
-        /* Custom styles to increase data density and remove extra space */
-        body {
-            font-size: 0.85rem; /* Smaller base font size */
-        }
-        title {
-            font-size: 0.85rem; /* Smaller base font size */
-        }
-        .navbar {
-            font-size: 1rem; /* Smaller font size for the navbar */
-        }
-        .navbar-brand img {
-            height: 30px; /* Smaller logo height */
-            margin-right: 5px;
-            margin-left: 5px;
-        }
-        .container {
-            padding: 5px; /* Reduce container padding */
-        }
-        .form-inline {
-            margin-bottom: 0; /* Remove space below the form */
-        }
-        .form-inline input, .form-inline button {
-            font-size: 0.85rem; /* Smaller font size for form inputs */
-            padding: 4px 8px; /* Reduce padding */
-            margin-right: 5px; /* Small space between input and button */
-        }
-        table {
-            font-size: 0.75rem; /* Smaller font size for table content */
-            border-collapse: collapse; /* Remove extra space between table cells */
-        }
-        th, td {
-            padding: 2px 4px; /* Further reduce padding inside table cells */
-            line-height: 1.2; /* Reduce line height to minimize row height */
-        }
-        .dropdown-menu {
-            font-size: 0.85rem; /* Smaller font size for dropdown menu */
-        }
-    </style>
+    <link rel="stylesheet" href="css/custom.css">
 </head>
 <body>
     <!-- Navigation Bar -->
@@ -91,7 +53,13 @@
         <!-- Default content will be dynamically loaded here -->
     </div>
 
-    <!-- Core Script -->
+    <!-- Core Shared Scripts -->
+    <script src="/js/core/dom.js"></script>
+    <script src="/js/core/api.js"></script>
+    <script src="/js/core/modem.js"></script>
+    <script src="/js/core/charts.js"></script>
+
+    <!-- App Core Script -->
     <script src="/js/main.js"></script>
     <script src="/js/jquery-3.5.1.slim.min.js"></script>
     <script src="/js/popper.min.js"></script>

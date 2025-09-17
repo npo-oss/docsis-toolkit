@@ -1,82 +1,82 @@
-// Function to fetch and display ATDMA PreEq status and data
-function fetchModemAtdmaPreEq(event) {
-    event.preventDefault();
+// modemAtdmaPreEq.js
+// Handles ATDMA upstream pre-equalization charts, tables, and supporting UI.
 
-    const modemId = document.getElementById('modemId').value.trim();
-    if (!modemId) {
-        alert("Please enter a valid Modem ID.");
-        return;
-    }
-    updateUrlWithModemID(modemId);
+// Kick off data fetch, show spinners, and hydrate all ATDMA pre-eq sections.
+function fetchModemAtdmaPreEq(modemId) {
+    const statusTableId = "AtdmaPreEqStatusTable";
+    const chartContainer = document.getElementById("AtdmaPreEqChartContainer");
+    const icfrContainer = document.getElementById("InChannelChartContainer");
+    const statusTable = document.getElementById(statusTableId);
+    if (!statusTable || !chartContainer || !icfrContainer) return;
 
-    const statusUrl = `/api/modem/${modemId}/status`;
-    const atdmaPreEqUrl = `/api/modem/${modemId}/atdmapreeq`;
+    const channelContainer = document.getElementById("ChannelContainer");
+    const tdrContainer = document.getElementById("TdrContainer");
+    const tabsWrapper = document.getElementById("AtdmaTabsWrapper");
+    const tabsSpinner = document.getElementById("AtdmaTabsSpinner");
 
-    // Clear previous content
-    const AtdmaPreEqStatusTable = document.getElementById("AtdmaPreEqStatusTable");
-    const AtdmaPreEqChartContainer = document.getElementById("AtdmaPreEqChartContainer");
-    const InChannelChartContainer = document.getElementById("InChannelChartContainer");
-    const BarChartContainer = document.getElementById("ChannelContainer");
-    AtdmaPreEqStatusTable.innerHTML = "";
-    ChannelContainer.innerHTML = "";
+    statusTable.innerHTML = "";
+    if (channelContainer) channelContainer.innerHTML = "";
+    if (tdrContainer) tdrContainer.innerHTML = "";
+    if (tabsWrapper) tabsWrapper.classList.add('d-none');
+    if (tabsSpinner) tabsSpinner.innerHTML = '';
 
-    // Fetch and populate modem status table
-    fetch(statusUrl, { method: 'POST' })
-        .then(response => response.json())
-        .then(data => {
-            // Escape HTML to prevent XSS attacks
-            function escapeHtml(unsafe) {
-                return unsafe.replace(/&/g, "&amp;")
-                             .replace(/</g, "&lt;")
-                             .replace(/>/g, "&gt;")
-                             .replace(/"/g, "&quot;")
-                             .replace(/'/g, "&#039;");
+    modemUi.loadStatus(modemId, { tableId: statusTableId })
+        .then(() => {
+            modemUi.showSpinner(chartContainer);
+            modemUi.showSpinner(icfrContainer);
+            if (tabsSpinner) {
+                tabsSpinner.innerHTML = "<div class='text-muted small py-2'>Loading…</div>";
             }
 
-            // Populate status table with modem information
-            AtdmaPreEqStatusTable.innerHTML = `
-                <tr><th>Modem ID</th><td>${escapeHtml(data.modem_id)}</td></tr>
-                <tr><th>CM MAC</th><td>${escapeHtml(data.cm_mac)}</td></tr>
-                <tr><th>sysDescr</th><td>${escapeHtml(data.sysDescr)}</td></tr>
-                <tr><th>CMTS</th><td>${escapeHtml(data.cmts_hostname)}</td></tr>
-                <tr><th>Mac-Domain Interface</th><td>${escapeHtml(data.cmts_md_name)}</td></tr>
-                <tr><th>US Channel</th><td>${escapeHtml(data.cmts_us_name)}</td></tr>
-                <tr><th>Version</th><td>${escapeHtml(data.docsIfDocsisBaseCapability)}</td></tr>
-            `;
-
-            // Show loading spinners while fetching data
-            AtdmaPreEqChartContainer.innerHTML = "<div class='spinner-border text-primary' role='status'><span class='sr-only'>Loading...</span></div>";
-            InChannelChartContainer.innerHTML = "<div class='spinner-border text-primary' role='status'><span class='sr-only'>Loading...</span></div>";
-
-            // Fetch ATDMA PreEq data and display charts
-            fetch(atdmaPreEqUrl, { method: 'POST' })
-                .then(response => response.json())
-                .then(atdmaPreEqData => {
-                    // Replace spinners with canvas elements for the charts
-                    AtdmaPreEqChartContainer.innerHTML = '<canvas id="AtdmaPreEqChart"></canvas>';
-                    InChannelChartContainer.innerHTML = '<canvas id="InChannelChart"></canvas>';
-                    // create charts
+            return api.getAtdmaPreEq(modemId)
+                .then((atdmaPreEqData) => {
+                    modemUi.ensureCanvas(chartContainer, 'AtdmaPreEqChart');
+                    modemUi.ensureCanvas(icfrContainer, 'InChannelChart');
                     createAtdmaChart(atdmaPreEqData);
                     createInChannelChart(atdmaPreEqData);
-                    createBarCharts(atdmaPreEqData);
+                    if (window.echarts) {
+                        createBarCharts(atdmaPreEqData);
+                    } else {
+                        ensureEChartsLoaded(() => createBarCharts(atdmaPreEqData));
+                    }
+                    renderTdrTables(atdmaPreEqData);
+                    const nvpSelect = document.getElementById('nvpSelect');
+                    if (nvpSelect) {
+                        nvpSelect.addEventListener('change', () => updateTdrDistances());
+                    }
+                    if (tabsSpinner) tabsSpinner.innerHTML = '';
+                    if (tabsWrapper) tabsWrapper.classList.remove('d-none');
                 })
-                .catch(error => {
+                .catch((error) => {
                     console.error('Error fetching ATDMA PreEq data:', error);
-                    AtdmaPreEqChartContainer.innerHTML = "<p class='text-danger'>Error fetching ATDMA PreEq data. Please try again.</p>";
-                    InChannelChartContainer.innerHTML = "<p class='text-danger'>Error fetching in-channel frequency response. Please try again.</p>";
+                    modemUi.renderError(chartContainer, 'Error fetching ATDMA PreEq data. Please try again.');
+                    modemUi.renderError(icfrContainer, 'Error fetching in-channel frequency response. Please try again.');
+                    if (tabsSpinner) tabsSpinner.innerHTML = "<p class='text-danger mb-0'>Failed to load TDR/Tap values.</p>";
                 });
         })
-        .catch(error => {
+        .catch((error) => {
             console.error('Error fetching modem status:', error);
-            AtdmaPreEqStatusTable.innerHTML = "<p class='text-danger'>Error fetching modem status. Please try again.</p>";
         });
 }
 
+// Lazy-load ECharts before rendering the tap/tdr charts.
+function ensureEChartsLoaded(callback) {
+    if (window.echarts) { callback(); return; }
+    if (typeof loadScript === 'function') {
+        loadScript('https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js', callback);
+    } else {
+        console.error('loadScript helper not found. Cannot load ECharts.');
+    }
+}
+
+// Render the primary ATDMA amplitude chart with range selection.
 function createAtdmaChart(data) {
-    const ctx = document.getElementById("AtdmaPreEqChart").getContext("2d");
+    const canvas = document.getElementById("AtdmaPreEqChart");
+    if (!canvas || !window.charts) return;
+
     const datasets = [];
 
-    data.AtdmaPreEqData.forEach((channel, index) => {
+    (data.AtdmaPreEqData || []).forEach((channel, index) => {
         if (!channel || !channel.pre_eq_measurements) {
             console.warn(`Skipping invalid or missing channel data at index ${index}`);
             return;
@@ -84,35 +84,23 @@ function createAtdmaChart(data) {
 
         const channelName = `atdma${index}`;
         const measurements = channel.pre_eq_measurements[0];
-        const fftValues = measurements.fft_values;
-        const frequencies = fftValues.map(point => point.freq_in_MHz);
-        const amplitudes = fftValues.map(point => point.amplitude);
+        const fftValues = measurements.fft_values || [];
+        const points = window.charts.mapPoints(fftValues, { x: 'freq_in_MHz', y: 'amplitude' });
 
-        datasets.push({
+        datasets.push(window.charts.lineDataset({
             label: `Amplitude (dBmV) - ${channelName}`,
-            data: frequencies.map((f, i) => ({ x: f, y: amplitudes[i] })),
+            points,
             borderColor: 'rgba(75, 192, 192, 1)',
             backgroundColor: 'rgba(75, 192, 192, 0.1)',
             fill: false,
-            borderWidth: 1,
-            tension: 0.4,
-            pointRadius: 0,
             yAxisID: 'yAmplitude'
-        });
+        }));
     });
 
-    // Variables for range selection
-    let isSelecting = false;
-    let selectionStartX = 0;
-    let selectionEndX = 0;
+    const bounds = window.charts.findBounds(datasets);
 
-    // Create the chart with titles and range selection
-    const chart = new Chart(ctx, {
-        type: 'line',
-        data: { datasets },
+    window.charts.renderLineChart(canvas, datasets, {
         options: {
-            responsive: true,
-            maintainAspectRatio: false,
             plugins: {
                 title: {
                     display: true,
@@ -126,19 +114,6 @@ function createAtdmaChart(data) {
                             const value = tooltipItem.raw.y.toFixed(2);
                             const label = tooltipItem.dataset.label;
                             return `${label}: ${value} dBmV`;
-                        }
-                    }
-                },
-                rangeSelectionHighlight: {
-                    beforeDraw: (chart) => {
-                        const { ctx, chartArea: { top, bottom } } = chart;
-                        if (isSelecting) {
-                            const startX = Math.min(selectionStartX, selectionEndX);
-                            const endX = Math.max(selectionStartX, selectionEndX);
-                            ctx.save();
-                            ctx.fillStyle = 'rgba(0, 123, 255, 0.3)';
-                            ctx.fillRect(startX, top, endX - startX, bottom - top);
-                            ctx.restore();
                         }
                     }
                 }
@@ -156,58 +131,20 @@ function createAtdmaChart(data) {
                     max: 60
                 }
             }
-        }
-    });
-
-    // Range selection event listeners
-    const canvas = chart.canvas;
-    canvas.addEventListener('mousedown', (event) => {
-        isSelecting = true;
-        selectionStartX = event.offsetX;
-        selectionEndX = selectionStartX;
-        chart.update();
-    });
-
-    canvas.addEventListener('mousemove', (event) => {
-        if (isSelecting) {
-            selectionEndX = event.offsetX;
-            chart.update();
-        }
-    });
-
-    canvas.addEventListener('mouseup', () => {
-        if (isSelecting) {
-            isSelecting = false;
-            const xScale = chart.scales.x;
-            const minFreq = xScale.getValueForPixel(selectionStartX);
-            const maxFreq = xScale.getValueForPixel(selectionEndX);
-            chart.options.scales.x.min = Math.min(minFreq, maxFreq);
-            chart.options.scales.x.max = Math.max(minFreq, maxFreq);
-            chart.update();
-        }
-    });
-
-    // Double-click to reset the zoom
-    canvas.addEventListener('dblclick', () => {
-        chart.options.scales.x.min = null;
-        chart.options.scales.x.max = null;
-        chart.update();
+        },
+        rangeSelection: bounds.x ? { resetTo: bounds.x } : true
     });
 }
 
-// Function to create the Pre Eq ICFR In-Channel Frequency Response chart
+// Render the ICFR chart (delta to transmit power) with warning overlays.
 function createInChannelChart(data) {
-    const ctx = document.getElementById("InChannelChart").getContext("2d");
+    const canvas = document.getElementById("InChannelChart");
+    if (!canvas || !window.charts) return;
     const datasets = [];
     let overallMin = -3;
     let overallMax = 3;
 
-    // Variables for range selection
-    let isSelecting = false;
-    let selectionStartX = 0;
-    let selectionEndX = 0;
-
-    data.AtdmaPreEqData.forEach((channel, index) => {
+    (data.AtdmaPreEqData || []).forEach((channel, index) => {
         if (!channel || !channel.pre_eq_measurements) {
             console.warn(`Skipping invalid or missing channel data at index ${index}`);
             return;
@@ -215,38 +152,34 @@ function createInChannelChart(data) {
 
         const channelName = `inChannel${index}`;
         const measurements = channel.pre_eq_measurements[0];
-        const fftValues = measurements.fft_values;
-        const frequencies = fftValues.map(point => point.freq_in_MHz);
-        const inChannelResponse = fftValues.map(point => point.amplitude - channel.tx_power_dBmV);
+        const fftValues = measurements.fft_values || [];
+        const inChannelResponse = fftValues.map(point => (point.amplitude || 0) - (channel.tx_power_dBmV || 0));
 
-        const localMin = Math.min(...inChannelResponse);
-        const localMax = Math.max(...inChannelResponse);
-        if (localMin < overallMin) overallMin = localMin;
-        if (localMax > overallMax) overallMax = localMax;
+        if (inChannelResponse.length) {
+            const localMin = Math.min(...inChannelResponse);
+            const localMax = Math.max(...inChannelResponse);
+            if (localMin < overallMin) overallMin = localMin;
+            if (localMax > overallMax) overallMax = localMax;
+        }
 
-        datasets.push({
+        const points = window.charts.mapPoints(fftValues, {
+            map: (point, i) => ({ x: point.freq_in_MHz, y: inChannelResponse[i] })
+        });
+
+        datasets.push(window.charts.lineDataset({
             label: `ICFR - ${channelName}`,
-            data: frequencies.map((f, i) => ({ x: f, y: inChannelResponse[i] })),
+            points,
             borderColor: 'rgba(255, 99, 132, 1)',
             backgroundColor: 'rgba(255, 99, 132, 0.1)',
             fill: false,
-            borderWidth: 1,
-            tension: 0.4,
-            pointRadius: 0
-        });
+        }));
     });
 
-    // Ensure the y-axis values are at least within the [-3, 3] range or dynamically adjust
     if (overallMin > -3) overallMin = -3;
     if (overallMax < 3) overallMax = 3;
 
-    // Create the chart with horizontal lines and range selection
-    const chart = new Chart(ctx, {
-        type: 'line',
-        data: { datasets },
+    window.charts.renderLineChart(canvas, datasets, {
         options: {
-            responsive: true,
-            maintainAspectRatio: false,
             plugins: {
                 title: {
                     display: true,
@@ -280,7 +213,6 @@ function createInChannelChart(data) {
             },
         },
         plugins: [{
-            // Custom plugin to draw shaded regions and horizontal lines
             id: 'horizontalLines',
             beforeDraw: (chart) => {
                 const yScale = chart.scales.y;
@@ -289,13 +221,11 @@ function createInChannelChart(data) {
 
                 ctx.save();
 
-                // Define colors and positions
-                const yellowFill = 'rgba(255, 255, 0, 0.2)'; // Faded yellow fill for the area between -1 and +1
-                const redFill = 'rgba(255, 0, 0, 0.2)'; // Faded red fill for the areas below -2 and above +2
-                const yellowLineColor = 'rgba(255, 255, 0, 0.2)'; // Yellow line color
-                const redLineColor = 'rgba(255, 0, 0, 0.2)'; // Red line color
+                const yellowFill = 'rgba(255, 255, 0, 0.2)';
+                const redFill = 'rgba(255, 0, 0, 0.2)';
+                const yellowLineColor = 'rgba(255, 255, 0, 0.2)';
+                const redLineColor = 'rgba(255, 0, 0, 0.2)';
 
-                // Get y-pixel positions for the lines
                 const yValue3 = yScale.getPixelForValue(3);
                 const yValue2 = yScale.getPixelForValue(2);
                 const yValue1 = yScale.getPixelForValue(1);
@@ -303,12 +233,10 @@ function createInChannelChart(data) {
                 const yValueMinus2 = yScale.getPixelForValue(-2);
                 const yValueMinus3 = yScale.getPixelForValue(-3);
 
-                // Draw red shaded areas
                 ctx.fillStyle = redFill;
                 ctx.fillRect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, yValue2 - chartArea.top);
                 ctx.fillRect(chartArea.left, yValueMinus2, chartArea.right - chartArea.left, chartArea.bottom - yValueMinus2);
 
-                // Draw yellow shaded area
                 ctx.fillStyle = yellowFill;
                 ctx.fillRect(chartArea.left, yValue2, chartArea.right - chartArea.left, yValue1 - yValue2);
                 ctx.fillRect(chartArea.left, yValueMinus1, chartArea.right - chartArea.left, yValueMinus2 - yValueMinus1);
@@ -337,52 +265,29 @@ function createInChannelChart(data) {
 
                 ctx.restore();
             }
-        }]
-    });
-
-    // Range selection event listeners
-    const canvas = chart.canvas;
-    canvas.addEventListener('mousedown', (event) => {
-        isSelecting = true;
-        selectionStartX = event.offsetX;
-        selectionEndX = selectionStartX;
-        chart.update();
-    });
-
-    canvas.addEventListener('mousemove', (event) => {
-        if (isSelecting) {
-            selectionEndX = event.offsetX;
-            chart.update();
-        }
-    });
-
-    canvas.addEventListener('mouseup', () => {
-        if (isSelecting) {
-            isSelecting = false;
-            const xScale = chart.scales.x;
-            const minFreq = xScale.getValueForPixel(selectionStartX);
-            const maxFreq = xScale.getValueForPixel(selectionEndX);
-            chart.options.scales.x.min = Math.min(minFreq, maxFreq);
-            chart.options.scales.x.max = Math.max(minFreq, maxFreq);
-            chart.update();
-        }
-    });
-
-    // Double-click to reset the zoom
-    canvas.addEventListener('dblclick', () => {
-        chart.options.scales.x.min = null;
-        chart.options.scales.x.max = null;
-        chart.update();
+        }],
+        rangeSelection: true
     });
 }
 
-// Function to create bar charts for tap_abs_db values
+// Convert channel tap metrics to ECharts bar charts + stats tables.
 function createBarCharts(data) {
     const channelContainer = document.getElementById("ChannelContainer");
+    if (!channelContainer) return;
     channelContainer.innerHTML = ""; // Clear previous content
 
-    // Sort channels by frequency
-    const sortedChannels = data.AtdmaPreEqData.sort((a, b) => a.frequency_hz - b.frequency_hz);
+    // Dispose previous instances if any (defensive)
+    try {
+        if (window._echartsBarInstances && Array.isArray(window._echartsBarInstances)) {
+            window._echartsBarInstances.forEach(inst => {
+                try { echarts.dispose(inst); } catch (e) { /* ignore */ }
+            });
+        }
+    } catch (e) { /* ignore */ }
+    window._echartsBarInstances = [];
+
+    // Sort channels by frequency (safe default if AtdmaPreEqData missing)
+    const sortedChannels = (data && data.AtdmaPreEqData ? data.AtdmaPreEqData.slice() : []).sort((a, b) => (a.frequency_hz || 0) - (b.frequency_hz || 0));
 
     // Create a single table for all channel stats
     const statsTable = document.createElement("table");
@@ -415,102 +320,213 @@ function createBarCharts(data) {
             return;
         }
 
-        // Extract the tap_abs_db values
-        const tapAbsDb = channel.pre_eq_measurements[0].tap_abs_db;
-        const minValue = Math.min(...tapAbsDb);
-
-        // Adjust values for bar heights
-        const adjustedTaps = tapAbsDb.map(value => value - minValue);
         const measurements = channel.pre_eq_measurements[0];
+        const tapAbsDb = Array.isArray(measurements.tap_abs_db) ? measurements.tap_abs_db.slice() : [];
+        if (!tapAbsDb.length) return;
 
-        // Add stats for this channel to the table
+        // Stats row
         const row = document.createElement("tr");
         row.innerHTML = `
             <td>${channel.channel_id}</td>
             <td>${(channel.frequency_hz / 1e6).toFixed(2)}</td>
             <td>${(channel.width_hz / 1e6).toFixed(2)}</td>
             <td>${channel.tx_power_dBmV}</td>
-            <td>${measurements.microreflection_level_db.toFixed(2)}</td>
-            <td>${measurements.pre_mtter_db.toFixed(2)}</td>
-            <td>${measurements.post_mtter_db.toFixed(2)}</td>
-            <td>${measurements.mtc_db.toFixed(2)}</td>
-            <td>${measurements.mtr_db.toFixed(2)}</td>
-            <td>${measurements.nmter_db.toFixed(2)}</td>
+            <td>${(measurements.microreflection_level_db || 0).toFixed(2)}</td>
+            <td>${(measurements.pre_mtter_db || 0).toFixed(2)}</td>
+            <td>${(measurements.post_mtter_db || 0).toFixed(2)}</td>
+            <td>${(measurements.mtc_db || 0).toFixed(2)}</td>
+            <td>${(measurements.mtr_db || 0).toFixed(2)}</td>
+            <td>${(measurements.nmter_db || 0).toFixed(2)}</td>
         `;
         tableBody.appendChild(row);
 
-        // Create a div for the bar chart
+        // Chart wrapper
         const chartDiv = document.createElement("div");
         chartDiv.className = "mb-5 w-100";
         chartDiv.innerHTML = `
             <h5 class="mt-3">PreEq Tap Values for Channel: ${channel.channel_id} ${(channel.frequency_hz / 1e6).toFixed(2)} MHz (${(channel.width_hz / 1e6).toFixed(2)})</h5>
-            <div class="w-100" style="height: 400px;">
-                <canvas id="BarChart-${index}"></canvas>
-            </div>
+            <div class="w-100 chart-container"><div id="BarChart-${index}" class="barchart-inner"></div></div>
         `;
         channelContainer.appendChild(chartDiv);
 
-        // Create the bar chart
-        const ctx = document.getElementById(`BarChart-${index}`).getContext("2d");
-        new Chart(ctx, {
-            type: "bar",
-            data: {
-                labels: tapAbsDb.map((_, i) => `Tap ${i}`),
-                datasets: [{
-                    label: `TAP ABS (Channel ${channel.channel_id})`,
-                    data: adjustedTaps,
-                    backgroundColor: "rgba(75, 192, 192, 0.6)",
-                    borderColor: "rgba(75, 192, 192, 1)",
-                    borderWidth: 1,
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    title: {
-                        display: true,
-                        text: `PreEq Tap Values for Channel ${channel.channel_id}`,
-                        font: { size: 16 }
-                    },
-                    tooltip: {
-                        callbacks: {
-                            label: function(tooltipItem) {
-                                const originalValue = tapAbsDb[tooltipItem.dataIndex];
-                                return `Original: ${originalValue.toFixed(2)} dB`;
-                            }
-                        }
-                    }
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: "Tap" }
-                    },
-                    y: {
-                        title: { display: true, text: "Amplitude (dB)" },
-                        ticks: {
-                            stepSize: 10,
-                            callback: function(value) {
-                                return (value + minValue).toFixed(0);
-                            }
-                        },
-                        beginAtZero: false
-                    }
+        const el = document.getElementById(`BarChart-${index}`);
+
+        // Ensure the inner element has non-zero height derived from the ancestor .chart-container
+        let containerEl = el;
+        // find the nearest .chart-container ancestor (should exist)
+        while (containerEl && !containerEl.classList.contains('chart-container')) {
+            containerEl = containerEl.parentElement;
+        }
+        // If found, use its clientHeight; otherwise use a sensible fallback
+        const computedHeight = (containerEl && containerEl.clientHeight) ? containerEl.clientHeight : 400;
+        if (computedHeight === 0) {
+            // fallback - sometimes transient during layout, give a reasonable height
+            el.style.height = '320px';
+        } else {
+            el.style.height = `${computedHeight}px`;
+        }
+        el.style.width = '100%';
+
+        // Dispose any existing instance bound to this DOM
+        try {
+            const old = echarts.getInstanceByDom(el);
+            if (old) echarts.dispose(old);
+        } catch (e) { /* ignore */ }
+
+        const bar = echarts.init(el);
+
+        // Prepare data (preserve your original transformations and colors)
+        const clamped = tapAbsDb.map(v => Math.max(-70, Math.min(0, v)));
+        const adjusted = clamped.map(v => v + 70); // 0 -> 70 (longest), -70 -> 0 (shortest)
+        bar.setOption({
+            tooltip: {
+                trigger: 'axis',
+                axisPointer: { type: 'shadow' },
+                formatter: (params) => {
+                    const p = params[0];
+                    const original = clamped[p.dataIndex];
+                    return `${p.axisValue}<br/>Value: ${original.toFixed(2)} dB`;
                 }
-            }
+            },
+            grid: { left: 60, right: 20, top: 30, bottom: 60 },
+            xAxis: { type: 'category', data: tapAbsDb.map((_, i) => `Tap ${i+1}`), name: 'Tap', axisTick: { alignWithLabel: true }, axisLabel: { rotate: 0 } },
+            yAxis: { type: 'value', name: 'Amplitude (dB)', min: 0, max: 70, interval: 10, inverse: false, axisLabel: { formatter: (v) => `${v === 70 ? 0 : '-' + (70 - v)}` } },
+            series: [{ name: `TAP ABS (Channel ${channel.channel_id})`, type: 'bar', barCategoryGap: '30%', data: adjusted, itemStyle: { color: 'rgba(75,192,192,0.6)' } }]
         });
+
+        // Force immediate resize after a short tick to allow layout to settle
+        setTimeout(() => {
+            try { bar.resize(); } catch (e) { /* ignore */ }
+        }, 30);
+
+        // Track instance and its DOM so we can globally resize/cleanup
+        window._echartsBarInstances.push(bar);
     });
 
-    // Insert the stats table at the beginning of the container
-    channelContainer.insertBefore(statsTable, channelContainer.firstChild);
+    // Insert the stats table at the beginning
+    if (channelContainer.firstChild) {
+        channelContainer.insertBefore(statsTable, channelContainer.firstChild);
+    } else {
+        channelContainer.appendChild(statsTable);
+    }
+
+    // Single global resize handler (created only once)
+    if (!window._echartsBarGlobalResizeHandler) {
+        window._echartsBarGlobalResizeHandler = () => {
+            if (!Array.isArray(window._echartsBarInstances)) return;
+            window._echartsBarInstances.forEach(inst => {
+                try {
+                    // keep the DOM height consistent with its ancestor .chart-container
+                    const dom = inst.getDom && inst.getDom();
+                    if (dom) {
+                        let parentChart = dom.parentElement;
+                        while (parentChart && !parentChart.classList.contains('chart-container')) {
+                            parentChart = parentChart.parentElement;
+                        }
+                        if (parentChart && parentChart.clientHeight) {
+                            dom.style.height = `${parentChart.clientHeight}px`;
+                        }
+                    }
+                    inst.resize();
+                } catch (e) { /* ignore individual errors */ }
+            });
+        };
+        window.addEventListener('resize', window._echartsBarGlobalResizeHandler);
+    }
 }
 
 
 
+// --- TDR tables ---
+function getSymbolRate(widthHz) {
+    switch (Math.round(widthHz)) {
+        case 6400000: return 5.12; // Msym/s
+        case 3200000: return 2.56;
+        case 1600000: return 1.28;
+        default:
+            // Fallback: proportional (DOCSIS ATDMA ~0.8 of width)
+            return (widthHz / 1e6) * 0.8;
+    }
+}
 
+function computeDistanceMeters(distanceTaps, widthHz, nvp) {
+    const c = 299792458.0;
+    const symrate = getSymbolRate(widthHz); // Msym/s
+    return (c * nvp / symrate / 1e6 / 2.0) * distanceTaps;
+}
 
+function renderTdrTables(data) {
+    const tdrContainer = document.getElementById('TdrContainer');
+    if (!tdrContainer) return;
+    tdrContainer.innerHTML = '';
 
+    const nvp = parseFloat((document.getElementById('nvpSelect') || { value: '0.83' }).value);
 
+    // Sort by channel frequency asc
+    const channels = (data.AtdmaPreEqData || []).slice().sort((a, b) => a.frequency_hz - b.frequency_hz);
 
-// Initialize the form submission listener
-document.getElementById("modemForm").addEventListener("submit", fetchModemAtdmaPreEq);
+    channels.forEach((channel) => {
+        if (!channel || !channel.pre_eq_measurements || channel.pre_eq_measurements.length === 0) return;
+        const m = channel.pre_eq_measurements[0];
+        const tdr = Array.isArray(m.tdr) ? m.tdr.slice() : [];
+        if (tdr.length === 0) return;
+
+        // Sort echoes by descending amplitude (strongest first)
+        tdr.sort((a, b) => (b.amplitude_in_db || 0) - (a.amplitude_in_db || 0));
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'mb-4';
+        const title = document.createElement('h5');
+        title.textContent = `TDR Echoes – Channel ${channel.channel_id} ${(channel.frequency_hz/1e6).toFixed(2)} MHz`;
+        wrapper.appendChild(title);
+
+        const tbl = document.createElement('table');
+        tbl.className = 'table table-bordered table-striped table-sm tdr-table';
+        const thead = document.createElement('thead');
+        thead.innerHTML = `
+            <tr>
+                <th>#</th>
+                <th>Echo Tap</th>
+                <th>Distance (taps)</th>
+                <th>Distance (m)</th>
+                <th>Amplitude (dB)</th>
+            </tr>`;
+        tbl.appendChild(thead);
+        const tbody = document.createElement('tbody');
+
+        tdr.forEach((e, i) => {
+            const tr = document.createElement('tr');
+            // Store raw values to recalc later
+            const distanceTaps = (typeof e.distance_taps !== 'undefined') ? e.distance_taps : (typeof e.TapDistanceToMain !== 'undefined' ? e.TapDistanceToMain : 0);
+            tr.dataset.distanceTaps = distanceTaps;
+            tr.dataset.widthHz = channel.width_hz;
+            const distanceM = computeDistanceMeters(distanceTaps, channel.width_hz, nvp);
+            const echoTap = (typeof e.echo_tap_id !== 'undefined') ? e.echo_tap_id : e.EchoTapId;
+            const amp = (typeof e.amplitude_in_db !== 'undefined') ? e.amplitude_in_db : e.RefinedAmplitude;
+            tr.innerHTML = `
+                <td>${i+1}</td>
+                <td>${echoTap}</td>
+                <td class="tdr-taps">${Number(distanceTaps).toFixed(2)}</td>
+                <td class="tdr-meters">${distanceM.toFixed(2)}</td>
+                <td>${Number(amp).toFixed(2)}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+        wrapper.appendChild(tbl);
+        tdrContainer.appendChild(wrapper);
+    });
+}
+
+function updateTdrDistances() {
+    const nvp = parseFloat((document.getElementById('nvpSelect') || { value: '0.83' }).value);
+    document.querySelectorAll('#TdrContainer table.tdr-table tbody tr').forEach(tr => {
+        const distanceTaps = parseFloat(tr.dataset.distanceTaps || '0');
+        const widthHz = parseFloat(tr.dataset.widthHz || '0');
+        const newMeters = computeDistanceMeters(distanceTaps, widthHz, nvp);
+        const metersCell = tr.querySelector('.tdr-meters');
+        if (metersCell) metersCell.textContent = newMeters.toFixed(2);
+    });
+}
+
+// Listener is attached from main.js after page load

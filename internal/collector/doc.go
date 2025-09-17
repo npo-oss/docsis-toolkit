@@ -1,0 +1,9 @@
+// Package collector orchestrates the scheduled polling cycle that keeps CMTS and
+// modem information fresh in the local database. The package is written around a
+// tick-driven loop so deployments do not need external cron jobs, and it limits
+// concurrency to a worker per CMTS to avoid starving shared SNMP resources. Each
+// handler feeds results through the db extension layer, which serialises writes
+// to protect SQLite from concurrent access while still allowing read-heavy API
+// handlers to run in parallel. Cleanup routines run after every sweep so the
+// database reflects current plant topology without requiring manual pruning.
+package collector

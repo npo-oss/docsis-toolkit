@@ -1,37 +1,116 @@
 # DOCSIS Toolkit
 
-DOCSIS Toolkit is a comprehensive tool designed to interface with DOCSIS cable modems and CMTS, providing functionalities like PNM analysis, spectrum data handling, and more.
+DOCSIS Toolkit provides plant monitoring and troubleshooting workflows for DOCSIS cable environments. It talks to CMTSs and cable modems over SNMP, orchestrates proactive network maintenance captures, and serves the collected data over a web UI and REST API.
 
-## Project Structure
-- `cmd/`: Contains the main application entry point.
-- `config/`: Handles configuration loading and management.
-- `internal/`: Contains all backend code
-- `internal/api`: Contains all the api router(the code that says what funmction handles the request ;) )
-- `frontend/`: Contains the web-based frontend code.
-- `Makefile`: Build and management commands for the project.
+## What You Can Do
+- Discover modems per CMTS and keep a local inventory up to date.
+- Inspect live modem status, RF statistics, MER, and pre-equalisation values.
+- Trigger spectrum and constellation captures via the embedded TFTP server.
+- Expose metrics to Prometheus for operational alerting.
+
+## Prerequisites
+- Go 1.21 or newer (build target).
+- SQLite 3 (embedded DB file stored alongside the binary).
+- SNMP reachability to CMTSs and modems listed in your configuration.
+- Optional: systemd service or container runtime if you plan to deploy long-running.
+
+## Installation
+```bash
+# Clone the repository
+cd ~/docsis-toolkit
+
+# Build the binary (uses go build under the hood)
+make build
+
+# Or build directly
+GOOS=linux GOARCH=amd64 go build -o bin/docsis-toolkit ./cmd/docsis-toolkit
+
+# Build a container image (Dockerfile included in the repo)
+docker build -t docsis-toolkit:latest .
+```
+The default build drops the executable at `./bin/docsis-toolkit`.
 
 ## Configuration
-Edit `config.yaml` to customize settings such as:
-- SNMP community strings
-- Nameservers
-- TFTP server details
-- HTTP port and whether to serve the frontend
+1. Copy the sample file and adjust values:
+   ```bash
+   cp config.yaml.example config.yaml
+   ```
+2. Populate the following sections:
+   - `docsis-toolkit`: global runtime settings (HTTP port, nameservers, TFTP mode, discovery cadence).
+   - `default`: baseline SNMP profile applied to every CMTS unless overridden.
+   - `cmts`: map of CMTS hostnames to SNMP credentials; keys are normalised to lowercase.
+   - `modem-firmware`: optional catalogue used by firmware endpoints to recommend images.
+3. Enable verbose logging by exporting `DEBUG=true` before starting the binary if you need additional insight.
 
-## TFTP Configuration
-There are 3 diffrent methods for configuring how the docsis toolkit gets the PNM Files
+Refer to `docs/backend.md` for a detailed explanation of every field and how they tie into runtime behaviour.
 
-### "http"
-- docsis-toolkit connects to the external tftp sevrer via http and tries to download the generated file
-### "local"
-- docsis-toolkit looks in the folder `./pnm` for the data
-### "internal" (recommended)
-- This is the recommended method 
-- docsis-toolkit is the tftp Server and listens for the requested files and rejects any other.
-- there are no integrated wait timers -> as soon as the file is there go and do the parsing
-- the TFTP-Server Adress needs to be set to where the modems will push the Data. This can also be a NAT IP.
-
-
-## Building and Running
-### Build
+## Running the Server
 ```bash
-make build
+./bin/docsis-toolkit \
+  -c config.yaml \
+  -f frontend
+```
+- `-c` points to the configuration file.
+- `-f` sets the path for static assets. Disable frontend serving by setting `docsis-toolkit.serve-frontend: false` in the config.
+
+The process starts a collector loop immediately, serves API endpoints (including `/metrics`), and optionally exposes the React frontend.
+
+### Running in Docker
+```bash
+docker run --rm \
+  -p 8080:8080 \
+  -v $(pwd)/config.yaml:/app/config.yaml:ro \
+  -v $(pwd)/docsis-toolkit.db:/app/docsis-toolkit.db \
+  docsis-toolkit:latest \
+  ./docsis-toolkit -c /app/config.yaml -f /app/frontend
+```
+- Mount your configuration (and database for persistence) into the container.
+- Adjust the published port to match the `http-port` you configured.
+- Add `-v $(pwd)/pnm:/app/pnm` when using the `local` TFTP method so uploads are discoverable inside the container.
+
+## Verifying Your Setup
+- Check logs for successful config load and CMTS collection messages.
+- Hit the health endpoints:
+  ```bash
+  curl -i http://localhost:8080/metrics
+  curl -i http://localhost:8080/api/cmts/<hostname>/status
+  ```
+- Inspect the SQLite file `docsis-toolkit.db` to confirm tables contain modem or channel entries after the first collection pass.
+
+## Working with TFTP
+| Method     | When to Use                                  | Behaviour |
+|------------|----------------------------------------------|-----------|
+| `internal` | You want docsis-toolkit to receive PNM files | Starts an embedded UDP server on port 69; only whitelisted filenames from handlers are accepted. |
+| `local`    | Another process drops files into `./pnm`      | Handlers read files from disk without using the network. |
+| `http`     | CMTS/modems upload to an external TFTP/HTTP gateway | Toolkit downloads artefacts via HTTP GET before parsing. |
+
+When using the internal server, ensure `docsis-toolkit.tftp-server` reflects the public IP that modems can reach.
+
+## REST API Snapshot
+All API endpoints live under `/api`:
+- `/api/modem/<id>/status` – modem status and last-known CMTS location.
+- `/api/modem/<id>/spectrum?force_tftp=true` – capture downstream spectrum data.
+- `/api/cmts/<hostname>/status` – CMTS uptime and modem counts by registration state.
+
+For a deeper walk-through, including response schemas, refer to `docs/backend.md`.
+
+## Project Structure
+- `cmd/`: main application entry point.
+- `config/`: configuration loader and helpers.
+- `internal/`: all backend packages (collectors, SNMP, TFTP, database, handlers).
+- `internal/api`: HTTP routers for modem and CMTS namespaces.
+- `frontend/`: web UI assets (optional runtime component).
+- `docs/`: supplemental documentation.
+- `Makefile`: build, clean, and helper commands.
+
+## Development Tips
+- Run `go fmt ./...` before committing changes.
+- Use `go test ./...` to validate collectors, parsers, and helper packages.
+- Regenerate SQLC artefacts with `sqlc generate` after modifying database queries.
+- When extending handlers, update package-level docs and `docs/backend.md` to keep the documentation authoritative.
+
+## Further Reading
+- Backend internals and API flows: `docs/backend.md`
+- Configuration field reference and operational notes: `docs/backend.md#configuration-reference`
+
+Happy troubleshooting!

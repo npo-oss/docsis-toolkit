@@ -1,56 +1,26 @@
-// Function to fetch and display OFDM Constellation status and data
-function fetchModemOfdmConstellation(event) {
-    event.preventDefault();
+// modemOfdmConstellation.js
+// Builds the constellation analysis view — status fetch plus per-channel scatter plots.
 
-    const modemId = document.getElementById('modemId').value.trim();
-    if (!modemId) {
-        alert("Please enter a valid Modem ID.");
-        return;
-    }
-    updateUrlWithModemID(modemId);
+// Fetch status then hydrate the constellation card grid for each channel.
+function fetchModemOfdmConstellation(modemId) {
+    const chartContainer = document.getElementById("OfdmConstellationChartContainer");
+    if (!chartContainer) return;
 
-    const statusUrl = `/api/modem/${modemId}/status`;
-    const ofdmConstUrl = `/api/modem/${modemId}/ofdmconst`;
-
-    const OfdmConstellationStatusTable = document.getElementById("OfdmConstellationStatusTable");
-    const OfdmConstellationChartContainer = document.getElementById("OfdmConstellationChartContainer");
-
-    OfdmConstellationStatusTable.innerHTML = ""; // Clear previous status content
-    OfdmConstellationChartContainer.innerHTML = "<div class='spinner-border text-primary' role='status'><span class='sr-only'>Loading...</span></div>"; // Show loading spinner
-
-    // Fetch and populate modem status table
-    fetch(statusUrl, { method: 'POST' })
-        .then(response => response.json())
-        .then(data => {
-            function escapeHtml(unsafe) {
-                return unsafe.replace(/&/g, "&amp;")
-                             .replace(/</g, "&lt;")
-                             .replace(/>/g, "&gt;")
-                             .replace(/"/g, "&quot;")
-                             .replace(/'/g, "&#039;");
-            }
-
-            OfdmConstellationStatusTable.innerHTML = `
-                <tr><th>Modem ID</th><td>${escapeHtml(data.modem_id)}</td></tr>
-                <tr><th>CM MAC</th><td>${escapeHtml(data.cm_mac)}</td></tr>
-                <tr><th>sysDescr</th><td>${escapeHtml(data.sysDescr)}</td></tr>
-                <tr><th>CMTS</th><td>${escapeHtml(data.cmts_hostname)}</td></tr>
-                <tr><th>Mac-Domain Interface</th><td>${escapeHtml(data.cmts_md_name)}</td></tr>
-                <tr><th>US Channel</th><td>${escapeHtml(data.cmts_us_name)}</td></tr>
-                <tr><th>Version</th><td>${escapeHtml(data.docsIfDocsisBaseCapability)}</td></tr>
-            `;
-
-            // Fetch OFDM Constellation data
-            return fetch(ofdmConstUrl, { method: 'POST' });
+    modemUi.loadStatus(modemId, { tableId: "OfdmConstellationStatusTable" })
+        .then(() => {
+            modemUi.showSpinner(chartContainer);
+            return api.getOfdmConst(modemId)
+                .then((data) => {
+                    chartContainer.innerHTML = "";
+                    renderOfdmConstellationCharts(data);
+                })
+                .catch((error) => {
+                    console.error("Error fetching OFDM Constellation Data:", error);
+                    modemUi.renderError(chartContainer, 'Error fetching OFDM Constellation Data. Please try again.');
+                });
         })
-        .then(response => response.json())
-        .then(data => {
-            OfdmConstellationChartContainer.innerHTML = ""; // Clear spinner
-            renderOfdmConstellationCharts(data); // Render charts for all OFDM channels
-        })
-        .catch(error => {
-            console.error("Error fetching OFDM Constellation Data:", error);
-            OfdmConstellationChartContainer.innerHTML = "<p class='text-danger'>Error fetching OFDM Constellation Data. Please try again.</p>";
+        .catch((error) => {
+            console.error('Error fetching modem status:', error);
         });
 }
 
@@ -96,7 +66,7 @@ function renderOfdmConstellationCharts(data) {
     });
 }
 
-// Function to render a single constellation chart
+// Render a single constellation chart
 function renderConstellationChart(chartId, points) {
     const ctx = document.getElementById(chartId).getContext("2d");
 
@@ -148,5 +118,4 @@ function renderConstellationChart(chartId, points) {
 
 
 
-// Initialize the form submission listener
-document.getElementById("modemForm").addEventListener("submit", fetchModemOfdmConstellation);
+// Listener is attached from main.js after page load
