@@ -5,7 +5,7 @@ docsis-toolkit:
   tftp-server: 192.0.2.10
   cmts-discovery-interval: 60
   cmts-discovery-cleanup-hours: 10
-  cm-mac-discovery-method: "dns" # "dns" or "snmp" 
+  cm-mac-discovery-method: "dns" # "dns", "snmp", or "db"
   cm-mac-discovery-dns:
     dns-prefix: "cm-"
     dns-suffix: ".example.com."

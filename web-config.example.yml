@@ -1,0 +1,11 @@
+# Example Prometheus exporter-toolkit web configuration for Docsis Toolkit.
+# Copy to config/web.yml and adjust as needed, then start the toolkit with
+#   --web.config=config/web.yml
+# See https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md for details.
+
+# tls_server_config:
+#   cert_file: /path/to/cert.pem
+#   key_file: /path/to/key.pem
+
+# basic_auth_users:
+#   admin: $2y$12$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx

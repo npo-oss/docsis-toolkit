@@ -2,11 +2,12 @@ package collector
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 )
 
 // RunCollector collects everything ;)
@@ -33,11 +34,13 @@ func CollectorWithTimeout(timeout time.Duration) {
 	case <-done:
 		// Collector finished normally.
 	case <-time.After(timeout):
-		log.Printf("Collector timed out after %v; moving on...", timeout)
+		logging.Logger().Warn("collector timed out", slog.Duration("timeout", timeout))
+		cmtsCollectorTimeouts.Inc()
 	}
 }
 
 func Collector() {
+	baseLogger := logging.Logger()
 	var wg sync.WaitGroup
 
 	// Process each CMTS concurrently.
@@ -45,17 +48,33 @@ func Collector() {
 		wg.Add(1)
 		go func(hostname string, cmtsConfig config.DefaultSNMPConfig) {
 			defer wg.Done()
-			log.Printf("Collecting modems from CMTS: %s", hostname)
+			cmtsCollectorInflight.Inc()
+			success := true
+			cmtsLogger := baseLogger.With(slog.String("cmts", hostname))
+			defer func() {
+				cmtsCollectorInflight.Dec()
+				if success {
+					cmtsCollectorLastSuccessTimestamp.WithLabelValues(hostname).Set(float64(time.Now().Unix()))
+				}
+			}()
+			cmtsLogger.Info("collecting modems")
 			start := time.Now()
 			timer := time.Now()
 
 			// Retrieve modem list.
 			modems, err := RetrieveCMTSModemList(hostname, &cmtsConfig)
+			duration := time.Since(timer)
+			cmtsCollectorPhaseDuration.WithLabelValues(hostname, "modem_list").Observe(duration.Seconds())
 			if err != nil {
-				log.Printf("Failed to retrieve modem list for %s: %v", hostname, err)
+				cmtsLogger.Error("failed to retrieve modem list", slog.Any("err", err))
+				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "modem_list").Inc()
+				cmtsCollectorActiveModems.WithLabelValues(hostname).Set(0)
+				success = false
 				return
 			}
-			log.Printf("[%s] RetrieveCMTSModemList took: %v", hostname, time.Since(timer))
+			cmtsLogger.Debug("retrieved modem list", slog.Duration("duration", duration), slog.Int("count", len(modems)))
+			cmtsCollectorModemsProcessed.WithLabelValues(hostname).Add(float64(len(modems)))
+			cmtsCollectorActiveModems.WithLabelValues(hostname).Set(float64(len(modems)))
 			timer = time.Now()
 
 			// Use a background context.
@@ -69,31 +88,45 @@ func Collector() {
 
 			// Retrieve and store CMTS IfTable.
 			if err := RetrieveCMTSIfTable(ctx, hostname, &cmtsConfig); err != nil {
-				log.Printf("[%s] Failed to retrieve IfTable: %v", hostname, err)
+				cmtsLogger.Error("failed to retrieve ifTable", slog.Any("err", err))
+				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "if_table").Inc()
 			}
-			log.Printf("[%s] RetrieveCMTSIfTable took: %v", hostname, time.Since(timer))
+			duration = time.Since(timer)
+			cmtsLogger.Debug("ifTable retrieved", slog.Duration("duration", duration))
+			cmtsCollectorPhaseDuration.WithLabelValues(hostname, "if_table").Observe(duration.Seconds())
 			timer = time.Now()
 
 			// Retrieve and store CMTS DS Channel Table.
 			if err := RetrieveCMTSDsChannelTable(ctx, hostname, &cmtsConfig); err != nil {
-				log.Printf("[%s] Failed to retrieve DS Channel Table: %v", hostname, err)
+				cmtsLogger.Error("failed to retrieve DS channel table", slog.Any("err", err))
+				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "ds_channel_table").Inc()
 			}
-			log.Printf("[%s] RetrieveCMTSDsChannelTable took: %v", hostname, time.Since(timer))
+			duration = time.Since(timer)
+			cmtsLogger.Debug("ds channel table retrieved", slog.Duration("duration", duration))
+			cmtsCollectorPhaseDuration.WithLabelValues(hostname, "ds_channel_table").Observe(duration.Seconds())
 			timer = time.Now()
 
 			// Retrieve and store CMTS US Channel Table.
 			if err := RetrieveCMTSUsChannelTable(ctx, hostname, &cmtsConfig); err != nil {
-				log.Printf("[%s] Failed to retrieve US Channel Table: %v", hostname, err)
+				cmtsLogger.Error("failed to retrieve US channel table", slog.Any("err", err))
+				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "us_channel_table").Inc()
 			}
-			log.Printf("[%s] RetrieveCMTSUsChannelTable took: %v", hostname, time.Since(timer))
+			duration = time.Since(timer)
+			cmtsLogger.Debug("us channel table retrieved", slog.Duration("duration", duration))
+			cmtsCollectorPhaseDuration.WithLabelValues(hostname, "us_channel_table").Observe(duration.Seconds())
 			timer = time.Now()
 
 			// Retrieve and store CMTS Channel Mapping Table.
 			if err := RetrieveCMTSChannelMapping(ctx, hostname, &cmtsConfig); err != nil {
-				log.Printf("[%s] Failed to retrieve Channel Mapping Table: %v", hostname, err)
+				cmtsLogger.Error("failed to retrieve channel mapping", slog.Any("err", err))
+				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "channel_mapping").Inc()
 			}
-			log.Printf("[%s] RetrieveCMTSChannelMapping took: %v", hostname, time.Since(timer))
-			log.Printf("[%s] CMTS Collection took: %v", hostname, time.Since(start))
+			duration = time.Since(timer)
+			cmtsLogger.Debug("channel mapping retrieved", slog.Duration("duration", duration))
+			cmtsCollectorPhaseDuration.WithLabelValues(hostname, "channel_mapping").Observe(duration.Seconds())
+			totalDuration := time.Since(start)
+			cmtsLogger.Info("collection cycle completed", slog.Duration("duration", totalDuration))
+			cmtsCollectorCycleDuration.WithLabelValues(hostname).Observe(totalDuration.Seconds())
 		}(hostname, cmtsConfig)
 	}
 
@@ -102,10 +135,18 @@ func Collector() {
 
 	// Cleanup stale DB entries.
 	ctx := context.Background()
+	cleanupTimer := time.Now()
 	if err := CleanupStaleModems(ctx); err != nil {
-		log.Printf("Failed to clean up stale modems: %v", err)
+		logging.Logger().Error("failed to clean up stale modems", slog.Any("err", err))
+		cmtsCollectorCleanupErrors.WithLabelValues("modems").Inc()
+	} else {
+		cmtsCollectorCleanupDuration.WithLabelValues("modems").Observe(time.Since(cleanupTimer).Seconds())
 	}
+	cleanupTimer = time.Now()
 	if err := CleanupStaleIfEntries(ctx); err != nil {
-		log.Printf("Failed to clean up stale interface entries: %v", err)
+		logging.Logger().Error("failed to clean up stale interface entries", slog.Any("err", err))
+		cmtsCollectorCleanupErrors.WithLabelValues("interfaces").Inc()
+	} else {
+		cmtsCollectorCleanupDuration.WithLabelValues("interfaces").Observe(time.Since(cleanupTimer).Seconds())
 	}
 }

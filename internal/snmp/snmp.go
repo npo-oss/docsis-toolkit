@@ -2,15 +2,18 @@ package snmp
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/mib"
 )
 
 // NewSNMPClient initializes and returns an SNMP client based on the provided configuration
 func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig, maxRepOverride ...uint32) (*gosnmp.GoSNMP, error) {
+	logger := logging.Logger().With(slog.String("target", ip))
 	config.LogDebug("Creating SNMP client for target: %s", ip)
 	config.LogDebug("Parsed SNMP Version: %s", snmpConfig.SNMPVersion)
 	maxRep := uint32(50)
@@ -48,11 +51,14 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig, maxRepOverri
 		return nil, fmt.Errorf("unsupported SNMP version: %s", snmpConfig.SNMPVersion)
 	}
 
+	start := time.Now()
 	if err := snmp.Connect(); err != nil {
-		log.Printf("Error connecting to SNMP on target %s: %v", ip, err)
+		logger.Error("snmp connection failed", slog.Any("err", err))
+		observeSNMPOperation("connect", err, start)
 		return nil, err
 	}
 	config.LogDebug("Successfully connected to SNMP target: %s", ip)
+	observeSNMPOperation("connect", nil, start)
 	return snmp, nil
 }
 
@@ -87,18 +93,22 @@ func SNMPSet(snmp *gosnmp.GoSNMP, oid string, value interface{}, valueType gosnm
 		Value: value,
 	}
 
-	config.LogDebug("Performing SNMP Set on OID %s with value %v", oid, value)
+	namedOID := mib.NameForOID(oid)
+	config.LogDebug("Performing SNMP Set on OID %s with value %v", namedOID, value)
 
 	// Send SNMP SET request
+	start := time.Now()
 	result, err := snmp.Set([]gosnmp.SnmpPDU{pdu})
 	if err != nil {
-		log.Printf("Error performing SNMP Set for OID %s: %v", oid, err)
+		logging.Logger().Error("snmp set failed", slog.String("oid", namedOID), slog.Any("err", err))
+		observeSNMPOperation("set", err, start)
 		return err
 	}
 
 	// Log the response and success
 	if result != nil && len(result.Variables) > 0 {
-		config.LogDebug("SNMP Set successful for OID %s: %v", oid, result.Variables[0].Value)
+		config.LogDebug("SNMP Set successful for OID %s: %v", namedOID, result.Variables[0].Value)
+		observeSNMPOperation("set", nil, start)
 	}
 
 	return nil
@@ -106,13 +116,17 @@ func SNMPSet(snmp *gosnmp.GoSNMP, oid string, value interface{}, valueType gosnm
 
 // SNMPGet sends an SNMP GET request and returns the response
 func SNMPGet(snmp *gosnmp.GoSNMP, oid string) (*gosnmp.SnmpPacket, error) {
-	config.LogDebug("Performing SNMP Get on OID %s", oid)
+	namedOID := mib.NameForOID(oid)
+	config.LogDebug("Performing SNMP Get on OID %s", namedOID)
+	start := time.Now()
 	result, err := snmp.Get([]string{oid})
 	if err != nil {
-		log.Printf("Error performing SNMP Get for OID %s: %v", oid, err)
+		logging.Logger().Error("snmp get failed", slog.String("oid", namedOID), slog.Any("err", err))
+		observeSNMPOperation("get", err, start)
 		return nil, err
 	}
-	config.LogDebug("SNMP Get successful for OID %s: %v", oid, result.Variables[0].Value)
+	config.LogDebug("SNMP Get successful for OID %s: %v", namedOID, result.Variables[0].Value)
+	observeSNMPOperation("get", nil, start)
 	return result, nil
 }
 
@@ -120,42 +134,66 @@ func SNMPGet(snmp *gosnmp.GoSNMP, oid string) (*gosnmp.SnmpPacket, error) {
 func SNMPWalk(snmp *gosnmp.GoSNMP, baseOID string) ([]gosnmp.SnmpPDU, error) {
 	var results []gosnmp.SnmpPDU
 
-	config.LogDebug("Performing SNMP Walk on base OID %s", baseOID)
+	baseName := mib.NameForOID(baseOID)
+	config.LogDebug("Performing SNMP Walk on base OID %s", baseName)
 
 	// Walk through all OIDs under the base OID
+	start := time.Now()
 	err := snmp.BulkWalk(baseOID, func(pdu gosnmp.SnmpPDU) error {
 		results = append(results, pdu)
-		config.LogDebug("SNMP Walk retrieved OID %s with value %v", pdu.Name, pdu.Value)
+		config.LogDebug("SNMP Walk retrieved OID %s with value %v", mib.NameForOID(pdu.Name), pdu.Value)
 		return nil
 	})
 
 	if err != nil {
-		log.Printf("Error performing SNMP Walk for base OID %s: %v", baseOID, err)
+		logging.Logger().Error("snmp walk failed", slog.String("base_oid", baseName), slog.Any("err", err))
+		observeSNMPOperation("walk", err, start)
 		return nil, err
 	}
 
 	config.LogDebug("SNMP Walk completed with %d results", len(results))
+	observeSNMPOperation("walk", nil, start)
 	return results, nil
 }
 
 // SNMPBulkGet performs an SNMP GETBULK operation for multiple OIDs
 func SNMPBulkGet(snmp *gosnmp.GoSNMP, oids []string) ([]gosnmp.SnmpPDU, error) {
-	config.LogDebug("Performing SNMP Bulk Get on OIDs: %v", oids)
+	config.LogDebug("Performing SNMP Bulk Get on OIDs: %v", formatOIDs(oids))
 
 	// Execute the SNMP GETBULK request
+	start := time.Now()
 	result, err := snmp.Get(oids)
 	if err != nil {
-		log.Printf("Error performing SNMP Bulk Get: %v", err)
+		logging.Logger().Error(
+			"snmp bulk get failed",
+			slog.Any("err", err),
+			slog.Int("oid_count", len(oids)),
+			slog.Any("oids", formatOIDs(oids)),
+		)
+		observeSNMPOperation("bulk_get", err, start)
 		return nil, err
 	}
 
 	// Store the retrieved SNMP data
 	var results []gosnmp.SnmpPDU
 	for _, variable := range result.Variables {
-		config.LogDebug("SNMP Bulk Get retrieved OID %s with value %v", variable.Name, variable.Value)
+		config.LogDebug("SNMP Bulk Get retrieved OID %s with value %v", mib.NameForOID(variable.Name), variable.Value)
 		results = append(results, variable)
 	}
 
 	config.LogDebug("SNMP Bulk Get completed with %d results", len(results))
+	observeSNMPOperation("bulk_get", nil, start)
 	return results, nil
+}
+
+// formatOIDs returns a copy of the OID slice with numeric values replaced by symbolic names.
+func formatOIDs(oids []string) []string {
+	if len(oids) == 0 {
+		return oids
+	}
+	formatted := make([]string, len(oids))
+	for i, oid := range oids {
+		formatted[i] = mib.NameForOID(oid)
+	}
+	return formatted
 }

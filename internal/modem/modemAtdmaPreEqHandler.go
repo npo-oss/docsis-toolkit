@@ -3,7 +3,7 @@ package modem
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"math"
 	"math/cmplx"
 	"net/http"
@@ -13,6 +13,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/maddyblue/go-dsp/fft"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
@@ -76,8 +77,10 @@ type TapProcessedData struct {
 // ModemAtdmaPreEqHandler handles requests to retrieve ATDMA pre-equalization data
 func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID string) {
 	// Initialize SNMP client
+	logger := logging.Logger().With(slog.String("modem_id", modemID))
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
 	if err != nil {
+		logger.Error("failed to connect to SNMP", slog.Any("err", err))
 		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -86,6 +89,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 	// Perform SNMP walk to identify ATDMA channels using SNMPWalk function
 	results, err := snmp.SNMPWalk(snmpClient, mib.DocsIfUpChannelType)
 	if err != nil {
+		logger.Error("snmp walk failed", slog.Any("err", err))
 		http.Error(w, fmt.Sprintf("Error during SNMP walk: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -104,6 +108,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 
 	// Check if no channels were found
 	if len(channels) == 0 {
+		logger.Warn("no atdma channels found")
 		http.Error(w, "No ATDMA channels found", http.StatusInternalServerError)
 		return
 	}
@@ -111,6 +116,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 	// Fetch and process data for each ATDMA channel
 	var collectedData []AtdmaChannelData
 	for _, chId := range channels {
+		channelLogger := logger.With(slog.Int("channel", chId))
 		// Define the SNMP GET configuration for the current channel
 		snmpConfig := []struct {
 			oid     string
@@ -133,7 +139,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 		for _, config := range snmpConfig {
 			result, err := snmp.SNMPGet(snmpClient, config.oid)
 			if err != nil {
-				log.Printf("Error fetching data for OID %s: %v", config.oid, err)
+				channelLogger.Error("failed to fetch snmp data", slog.String("oid", config.oid), slog.Any("err", err))
 				continue
 			}
 
@@ -164,7 +170,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 				// Process the tap values and store the results
 				channelData.PreEqMeasurements = append(channelData.PreEqMeasurements, processTapData(tapValues, channelWidth, txPower, channelFrequency))
 			} else {
-				log.Printf("Error parsing EQ data for channel %d: %v", chId, parseErr)
+				channelLogger.Error("failed to parse eq data", slog.Any("err", parseErr))
 			}
 		}
 
@@ -179,6 +185,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {
+		logger.Error("failed to encode atdma pre-eq response", slog.Any("err", err))
 		http.Error(w, fmt.Sprintf("Failed to send response: %v", err), http.StatusInternalServerError)
 	}
 }

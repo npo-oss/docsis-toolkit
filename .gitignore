@@ -6,3 +6,5 @@
 /internal/db/models.go
 /internal/db/queries.sql.go
 *.db*
+*.tar*
+web.yml

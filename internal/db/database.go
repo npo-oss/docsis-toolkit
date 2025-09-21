@@ -3,12 +3,12 @@ package db
 import (
 	"database/sql"
 	"fmt"
-	"log"
 	"os"
 	"sync"
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 )
 
 var (
@@ -30,7 +30,7 @@ func InitializeDB(dbPath string) (*sql.DB, error) {
 		return nil, err
 	}
 
-	log.Println("Database initialized successfully")
+	logging.Logger().Info("database initialised")
 	return db, nil
 }
 

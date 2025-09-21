@@ -48,12 +48,19 @@ Refer to `docs/backend.md` for a detailed explanation of every field and how the
 ```bash
 ./bin/docsis-toolkit \
   -c config.yaml \
-  -f frontend
+  -f frontend \
+  --web.listen-address=:8080 \
+  --web.config=web.yml
 ```
 - `-c` points to the configuration file.
 - `-f` sets the path for static assets. Disable frontend serving by setting `docsis-toolkit.serve-frontend: false` in the config.
+- `--web.listen-address` overrides the `docsis-toolkit.http-port` configuration value when provided.
+- `--web.config` points to a [Prometheus exporter-toolkit](https://github.com/prometheus/exporter-toolkit) web configuration file (sample: `web-config.example.yml`) enabling TLS, basic auth, extra headers, etc.
+- `--web.config-metrics-only` restricts exporter-toolkit authentication/TLS to `/metrics` while serving the API and optional frontend on the `docsis-toolkit.http-port` without additional wrapping.
 
 The process starts a collector loop immediately, serves API endpoints (including `/metrics`), and optionally exposes the React frontend.
+If you set `--web.config-metrics-only`, the exporter-toolkit configuration (TLS/basic auth) applies only to the `/metrics` endpoint. The API and optional frontend remain on the `docsis-toolkit.http-port` using standard HTTP. When no `--web.listen-address` is provided in this mode, metrics default to port 9090.
+
 
 ### Running in Docker
 ```bash

@@ -2,8 +2,10 @@ package modem
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
@@ -96,6 +99,25 @@ func FindModemMac(modemID string) ([]byte, error) {
 		mac, ok := result.Variables[0].Value.([]byte)
 		if !ok {
 			return nil, fmt.Errorf("invalid MAC address format returned by SNMP for modem ID %s", modemID)
+		}
+		return mac, nil
+	}
+
+	if method == "db" {
+		dbExt := db.GetDBExt()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		macString, err := dbExt.GetModemMacByIP(ctx, modemID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, fmt.Errorf("no modem entry found for IP %s", modemID)
+			}
+			return nil, fmt.Errorf("failed to retrieve MAC from database for modem ID %s: %w", modemID, err)
+		}
+		mac, err := hex.DecodeString(macString)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decode MAC from database for modem ID %s: %w", modemID, err)
 		}
 		return mac, nil
 	}

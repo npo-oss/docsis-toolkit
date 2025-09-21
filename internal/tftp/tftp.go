@@ -126,8 +126,11 @@ func (s *Server) writeHandler(filename string, wt io.WriterTo) error {
 	}
 
 	buf := NewSafeBuffer(4 * Mebibyte)
+	start := time.Now()
 	byteCount, err := wt.WriteTo(buf)
+	duration := time.Since(start)
 	config.LogDebug("Successfully received file %s (%d bytes)", filename, byteCount)
+	observeUploadMetrics(byteCount, duration, err)
 	channel <- buf
 	return err
 }
@@ -154,29 +157,33 @@ func (s *Server) WaitForFile(filename string, timeout time.Duration) (*SafeBuffe
 	select {
 	case buffer := <-channel:
 		config.LogDebug("File %s successfully received", filename)
+		observeWaitResult("success")
 		return buffer, nil
 	case <-timer.C:
 		config.LogDebug("Timeout occurred while waiting for file %s", filename)
+		observeWaitResult("timeout")
 		return nil, ErrTimeout
 	}
 }
 
 // FetchFile retrieves a file using the configured TFTP method and returns the file data or an error.
-func FetchPNMFile(fileName string) ([]byte, error) {
+func FetchPNMFile(fileName string) (fileData []byte, err error) {
 	tftpServer := config.Config.DocsisToolkit.TFTPServer
 	tftpMethod := config.Config.DocsisToolkit.TFTPMethod // New configuration option
 	startTime := time.Now()
+	start := time.Now()
 	var filePath string
-	var fileData []byte
-	var err error
+
+	defer func() {
+		observeFetchMetrics(tftpMethod, len(fileData), time.Since(start), err)
+	}()
 
 	switch tftpMethod {
 	case "http":
-		// HTTP Method: Try to download the file via HTTP
 		for {
 			filePath, err = downloadTftpFile(tftpServer, fileName)
 			if err == nil {
-				break // Exit the loop if download is successful
+				break
 			}
 
 			if time.Since(startTime) > 60*time.Second {
@@ -186,14 +193,12 @@ func FetchPNMFile(fileName string) ([]byte, error) {
 			time.Sleep(100 * time.Millisecond)
 		}
 
-		// Read file data
 		fileData, err = os.ReadFile(filePath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read file: %v", err)
 		}
 
 	case "local":
-		// Local Method: Check every 20ms if the file has been generated in the local directory
 		localFilePath := fmt.Sprintf("./pnm/%s", fileName)
 		for {
 			if _, err := os.Stat(localFilePath); err == nil {
@@ -208,20 +213,19 @@ func FetchPNMFile(fileName string) ([]byte, error) {
 			time.Sleep(20 * time.Millisecond)
 		}
 
-		// Read file data
 		fileData, err = os.ReadFile(filePath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read file: %v", err)
 		}
 
 	case "internal":
-		// Use the internal TFTP server to retrieve the file
 		tftpTimeout := 100 * time.Second
-		buffer, err := TFTPServerInstance.WaitForFile(fileName, tftpTimeout)
+		var buffer *SafeBuffer
+		buffer, err = TFTPServerInstance.WaitForFile(fileName, tftpTimeout)
 		if err != nil {
 			return nil, fmt.Errorf("error waiting for file on internal TFTP server: %v", err)
 		}
-		fileData = buffer.Bytes() // Retrieve file data from buffer
+		fileData = buffer.Bytes()
 
 	default:
 		return nil, fmt.Errorf("invalid TFTPMethod configuration. Please use 'http', 'local', or 'internal'")

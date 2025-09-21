@@ -3,7 +3,7 @@ package collector
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +11,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
@@ -26,6 +27,7 @@ type CMTSModem struct {
 
 // RetrieveCMTSModemList fetches the list of all modems on a given CMTS.
 func RetrieveCMTSModemList(hostname string, cmtsConfig *config.DefaultSNMPConfig) ([]CMTSModem, error) {
+	logger := logging.Logger().With(slog.String("cmts", hostname))
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to SNMP: %w", err)
@@ -66,7 +68,7 @@ func RetrieveCMTSModemList(hostname string, cmtsConfig *config.DefaultSNMPConfig
 		// Convert MD index from SNMP response
 		mdIndex, err := strconv.ParseUint(fmt.Sprintf("%v", pdu.Value), 10, 64)
 		if err != nil {
-			log.Printf("Invalid MD IfIndex %v for CMID %s: %v", pdu.Value, index, err)
+			logger.Warn("invalid md ifindex value", slog.String("cmid", index), slog.Any("value", pdu.Value), slog.Any("err", err))
 			continue
 		}
 
@@ -84,7 +86,7 @@ func RetrieveCMTSModemList(hostname string, cmtsConfig *config.DefaultSNMPConfig
 			// Convert CM ID to uint64
 			cmID, err := strconv.ParseUint(index, 10, 64)
 			if err != nil {
-				log.Printf("Invalid CM ID %s: %v", index, err)
+				logger.Warn("invalid cm id", slog.String("cmid", index), slog.Any("err", err))
 				continue
 			}
 
@@ -146,7 +148,8 @@ func parseMAC(value []byte) string {
 // RetrieveCMTSIfTable walks the IfName MIB to get all interface indexes and names for a CMTS,
 // then writes the data into the DB using DBExt function.
 func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
-	log.Printf("Retrieving ifTable from CMTS: %s", hostname)
+	logger := logging.Logger().With(slog.String("cmts", hostname), slog.String("phase", "if_table"))
+	logger.Info("retrieving ifTable")
 
 	// Initialize SNMP client
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig, uint32(30))
@@ -179,23 +182,24 @@ func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *confi
 		}
 
 		// Use DBExt to store the ifTable entry.
-		err = dbExt.InsertOrUpdateIfTable(ctx, db.InsertOrUpdateIfTableParams{
+		if err := dbExt.InsertOrUpdateIfTable(ctx, db.InsertOrUpdateIfTableParams{
 			CmtsHostname: hostname,
 			Ifindex:      int64(ifIndex),
 			Ifname:       ifName,
-		})
-		if err != nil {
-			config.LogDebug("Failed to store ifIndex %d (ifName: %s) in database: %v", ifIndex, ifName, err)
+		}); err != nil {
+			logger.Warn("failed to store iftable entry", slog.Int64("ifindex", int64(ifIndex)), slog.String("ifname", ifName), slog.Any("err", err))
+			cmtsCollectorDBErrors.WithLabelValues("if_table").Inc()
 		}
 	}
 
-	log.Printf("Successfully stored ifTable data for CMTS: %s", hostname)
+	logger.Info("iftable stored")
 	return nil
 }
 
 // RetrieveCMTSDsChannelTable queries SNMP for Docsis downchannel configuration and writes the results to the DB.
 func RetrieveCMTSDsChannelTable(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
-	log.Printf("Retrieving DS channel table from CMTS: %s", hostname)
+	logger := logging.Logger().With(slog.String("cmts", hostname), slog.String("phase", "ds_channel_table"))
+	logger.Info("retrieving ds channel table")
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig, uint32(30))
 	if err != nil {
 		return fmt.Errorf("failed to connect to SNMP: %w", err)
@@ -247,6 +251,7 @@ func RetrieveCMTSDsChannelTable(ctx context.Context, hostname string, cmtsConfig
 	}
 
 	dbExt := db.GetDBExt()
+	var processed float64
 	// Loop over the channel IDs and update the DB.
 	for ifIndex, chId := range results["id"] {
 		// OFDM Channels have a zero value response in the downChannelTable for everything exept id.
@@ -264,17 +269,25 @@ func RetrieveCMTSDsChannelTable(ctx context.Context, hostname string, cmtsConfig
 			Modulation:   int64(results["mod"][ifIndex]),
 		})
 		if err != nil {
-			config.LogDebug("Failed to store DS channel %d in DB: %v", ifIndex, err)
+			logger.Warn("failed to store ds channel", slog.Int("ifindex", ifIndex), slog.Any("err", err))
+			cmtsCollectorDBErrors.WithLabelValues("ds_channel").Inc()
+		}
+		if err == nil {
+			processed++
 		}
 	}
+	if processed > 0 {
+		cmtsCollectorChannelsProcessed.WithLabelValues(hostname, "downstream").Add(processed)
+	}
 
-	log.Printf("Successfully stored DS channel table for CMTS: %s", hostname)
+	logger.Info("ds channel table stored", slog.Float64("processed", processed))
 	return nil
 }
 
 // RetrieveCMTSUsChannelTable queries SNMP for Docsis upchannel configuration and writes the results to the DB.
 func RetrieveCMTSUsChannelTable(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
-	log.Printf("Retrieving US channel table from CMTS: %s", hostname)
+	logger := logging.Logger().With(slog.String("cmts", hostname), slog.String("phase", "us_channel_table"))
+	logger.Info("retrieving us channel table")
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig, uint32(30))
 	if err != nil {
 		return fmt.Errorf("failed to connect to SNMP: %w", err)
@@ -330,6 +343,7 @@ func RetrieveCMTSUsChannelTable(ctx context.Context, hostname string, cmtsConfig
 	}
 
 	dbExt := db.GetDBExt()
+	var processed float64
 	// Insert/update each upstream channel into the DB.
 	for ifIndex, chId := range results["id"] {
 		err = dbExt.InsertOrUpdateUsChannelTable(ctx, db.InsertOrUpdateUsChannelTableParams{
@@ -343,11 +357,18 @@ func RetrieveCMTSUsChannelTable(ctx context.Context, hostname string, cmtsConfig
 			RxPower:      int64(results["RxPowerTarget"][ifIndex]) / 10,
 		})
 		if err != nil {
-			config.LogDebug("Failed to store US channel %d in DB: %v", ifIndex, err)
+			logger.Warn("failed to store us channel", slog.Int("ifindex", ifIndex), slog.Any("err", err))
+			cmtsCollectorDBErrors.WithLabelValues("us_channel").Inc()
+		}
+		if err == nil {
+			processed++
 		}
 	}
+	if processed > 0 {
+		cmtsCollectorChannelsProcessed.WithLabelValues(hostname, "upstream").Add(processed)
+	}
 
-	log.Printf("Successfully stored US channel table for CMTS: %s", hostname)
+	logger.Info("us channel table stored", slog.Float64("processed", processed))
 	return nil
 }
 
@@ -356,7 +377,8 @@ func RetrieveCMTSUsChannelTable(ctx context.Context, hostname string, cmtsConfig
 //
 //	mib.DocsIf3MdUsToDsChMappingMdIfIndex.<us_ifIndex>.<ds_ifIndex>.<md_ifIndex>
 func RetrieveCMTSChannelMapping(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
-	log.Printf("Retrieving channel mapping from CMTS: %s", hostname)
+	logger := logging.Logger().With(slog.String("cmts", hostname), slog.String("phase", "channel_mapping"))
+	logger.Info("retrieving channel mapping")
 
 	// Initialize SNMP client.
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig, uint32(30))
@@ -372,30 +394,31 @@ func RetrieveCMTSChannelMapping(ctx context.Context, hostname string, cmtsConfig
 	}
 
 	dbExt := db.GetDBExt()
+	var processed float64
 	// Process each returned PDU.
 	for _, pdu := range mappingResults {
 		// Remove the prefix to get the indices string.
 		indexStr := strings.TrimPrefix(pdu.Name, mib.DocsIf3MdUsToDsChMappingMdIfIndex+".")
 		indices := strings.Split(indexStr, ".")
 		if len(indices) != 3 {
-			log.Printf("Skipping OID with unexpected number of indices: %s", pdu.Name)
+			logger.Warn("skipping oid with unexpected number of indices", slog.String("oid", pdu.Name))
 			continue
 		}
 
 		// Parse the three indices.
 		usIfIndex, err := strconv.Atoi(indices[0])
 		if err != nil {
-			log.Printf("Invalid us_ifIndex '%s' in OID %s: %v", indices[0], pdu.Name, err)
+			logger.Warn("invalid us_ifindex", slog.String("value", indices[0]), slog.String("oid", pdu.Name), slog.Any("err", err))
 			continue
 		}
 		dsIfIndex, err := strconv.Atoi(indices[1])
 		if err != nil {
-			log.Printf("Invalid ds_ifIndex '%s' in OID %s: %v", indices[1], pdu.Name, err)
+			logger.Warn("invalid ds_ifindex", slog.String("value", indices[1]), slog.String("oid", pdu.Name), slog.Any("err", err))
 			continue
 		}
 		mdIfIndex, err := strconv.Atoi(indices[2])
 		if err != nil {
-			log.Printf("Invalid md_ifIndex '%s' in OID %s: %v", indices[2], pdu.Name, err)
+			logger.Warn("invalid md_ifindex", slog.String("value", indices[2]), slog.String("oid", pdu.Name), slog.Any("err", err))
 			continue
 		}
 
@@ -407,11 +430,18 @@ func RetrieveCMTSChannelMapping(ctx context.Context, hostname string, cmtsConfig
 			MdIfindex:    int64(mdIfIndex),
 		})
 		if err != nil {
-			log.Printf("Failed to store channel mapping for ifIndexes %d/%d/%d: %v", usIfIndex, dsIfIndex, mdIfIndex, err)
+			logger.Warn("failed to store channel mapping", slog.Int("us_ifindex", usIfIndex), slog.Int("ds_ifindex", dsIfIndex), slog.Int("md_ifindex", mdIfIndex), slog.Any("err", err))
+			cmtsCollectorDBErrors.WithLabelValues("channel_mapping").Inc()
+		}
+		if err == nil {
+			processed++
 		}
 	}
+	if processed > 0 {
+		cmtsCollectorMappingsProcessed.WithLabelValues(hostname).Add(processed)
+	}
 
-	log.Printf("Successfully stored channel mapping data for CMTS: %s", hostname)
+	logger.Info("channel mapping stored", slog.Float64("processed", processed))
 	return nil
 }
 
@@ -427,6 +457,7 @@ func SaveOrUpdateModem(ctx context.Context, cmtsName string, modem CMTSModem) er
 	})
 	if err != nil {
 		config.LogDebug("Failed to save modem (CMTS: %s, MAC: %s): %v", cmtsName, modem.MacAddress, err)
+		cmtsCollectorDBErrors.WithLabelValues("modem").Inc()
 	}
 	return err
 }
@@ -461,9 +492,12 @@ func CleanupStaleModems(ctx context.Context) error {
 	staleThreshold := time.Now().Unix() - cleanupThresholdSec
 	dbExt := db.GetDBExt()
 	// Execute DELETE query
-	err := dbExt.DeleteStaleModems(ctx, staleThreshold)
+	deleted, err := dbExt.DeleteStaleModems(ctx, staleThreshold)
 	if err != nil {
 		return fmt.Errorf("error cleaning up stale modems: %w", err)
+	}
+	if deleted > 0 {
+		cmtsCollectorCleanupDeleted.WithLabelValues("modems").Add(float64(deleted))
 	}
 
 	return nil
@@ -475,9 +509,12 @@ func CleanupStaleIfEntries(ctx context.Context) error {
 	staleThreshold := time.Now().Unix() - cleanupThresholdSec
 
 	dbExt := db.GetDBExt()
-	err := dbExt.DeleteStaleIfEntries(ctx, staleThreshold)
+	deleted, err := dbExt.DeleteStaleIfEntries(ctx, staleThreshold)
 	if err != nil {
 		return fmt.Errorf("error cleaning up stale interface entries: %w", err)
+	}
+	if deleted > 0 {
+		cmtsCollectorCleanupDeleted.WithLabelValues("interfaces").Add(float64(deleted))
 	}
 	return nil
 }

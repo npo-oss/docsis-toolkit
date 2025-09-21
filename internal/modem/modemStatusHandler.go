@@ -3,7 +3,7 @@ package modem
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +11,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
@@ -95,7 +96,7 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 	// Send JSON response.
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(finalResponse); err != nil {
-		log.Printf("Failed to send response: %v", err)
+		logging.Logger().Error("failed to encode modem status response", slog.Any("err", err))
 		http.Error(w, "Failed to send response", http.StatusInternalServerError)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"math"
 	"net/http"
 	"os"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 	"github.com/npo-oss/docsis-toolkit/internal/tftp"
@@ -52,9 +53,11 @@ type SpectrumAnalysisData struct {
 
 // ModemSpectrumHandler handles requests to retrieve DS Spectrum data
 func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string, forcetftp bool) {
+	logger := logging.Logger().With(slog.String("modem_id", modemID))
 	// Initialize SNMP client
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
 	if err != nil {
+		logger.Error("failed to connect to SNMP", slog.Any("err", err))
 		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -70,6 +73,7 @@ func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string
 	for _, cfg := range spectrumDisableConfig {
 		err = snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType)
 		if err != nil {
+			logger.Error("failed to disable spectrum", slog.String("oid", cfg.oid), slog.Any("err", err))
 			http.Error(w, fmt.Sprintf("Failed to set OID %s: %v", cfg.oid, err), http.StatusInternalServerError)
 		}
 	}
@@ -98,7 +102,7 @@ func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string
 	switch {
 	case tftpSupported:
 		// TFTP Method
-		log.Println("TFTP method detected. Configuring and retrieving spectrum data via TFTP.")
+		logger.Info("retrieving spectrum via tftp")
 
 		// Generate file name and configure TFTP parameters
 		timestamp := time.Now().Format("060102_150405")
@@ -169,7 +173,7 @@ func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string
 
 	default:
 		// SNMP Method
-		log.Println("TFTP not supported. Falling back to SNMP method.")
+		logger.Info("tftp not supported; falling back to snmp")
 		// Setup Values
 		snmpConfig := []struct {
 			oid     string

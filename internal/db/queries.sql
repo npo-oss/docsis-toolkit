@@ -31,6 +31,14 @@ WHERE cm.cmts_hostname = ?;
 SELECT cmts_cm_id, cmts_md_if_index, cm_mac, cm_ip
 FROM cmts_modems
 WHERE cmts_hostname = ? AND cmts_cm_id = ?;
+-- name: GetModemIPByMac :one
+SELECT cm_ip
+FROM cmts_modems
+WHERE cm_mac = ?;
+-- name: GetModemMacByIP :one
+SELECT cm_mac
+FROM cmts_modems
+WHERE cm_ip = ?;
 -- name: GetModemByCmIpWithMdName :one
 SELECT 
     cm.cmts_hostname,

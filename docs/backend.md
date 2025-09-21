@@ -5,6 +5,7 @@ This document explains the Go backend, the runtime lifecycle, and how the config
 ## Runtime lifecycle
 
 1. `cmd/docsis-toolkit/main.go` parses `-c`/`--config` and `-f`/`--frontend` flags.
+2. Metrics and API exposure is now managed through Prometheus exporter-toolkit flags: `--web.listen-address`, `--web.read-timeout`, `--web.write-timeout`, `--web.config`, and `--web.config-metrics-only`. The listen flag overrides `docsis-toolkit.http-port` when provided; the metrics-only flag applies the exporter-toolkit configuration solely to `/metrics` while leaving API/Frontend traffic on the configured http-port (see Observability below).
 2. `config.LoadConfig` reads `config.yaml`, enabling optional debug logging.
 3. The SQLite database is initialised via `db.InitializeDB` and wrapped by `db.NewDBExt` for serialised writes.
 4. `collector.Collector()` runs once to warm the database, then `collector.RunCollector()` launches in a goroutine to refresh data periodically.
@@ -16,7 +17,7 @@ This document explains the Go backend, the runtime lifecycle, and how the config
 ### End-to-end request flow
 
 1. A user issues `curl http://toolkit/api/modem/<id>/status`.
-2. The modem router resolves `<id>` to an IP using the configured DNS or accepts the literal IP.
+2. The modem router resolves `<id>` to an IP using the configured discovery method—`db` consults the local modem inventory, `dns` builds hostnames, while literal IPs are passed through untouched.
 3. The handler builds an SNMP client via `internal/snmp`, pulling credentials from the `default` config block.
 4. SNMP GETs retrieve modem state; extra context is pulled from SQLite through `internal/db`.
 5. The handler normalises values into JSON and the response is piped through the gzip middleware if the client supports it.
@@ -38,7 +39,7 @@ This same pattern applies to CMTS endpoints: routers resolve configuration, SNMP
 - `serve-frontend` – when true, static assets are served from the frontend directory. Disable when another service is handling UI duties.
 - `cmts-discovery-interval` – seconds between background CMTS polling runs. Tune based on how much SNMP load your CMTSs can sustain.
 - `cmts-discovery-cleanup-hours` – hours used to detect and remove stale database entries. Prevents ghost modems from lingering in dashboards.
-- `cm-mac-discovery-method` – `dns` or `snmp`, controlling how modem IDs are resolved. Choose DNS when naming conventions are reliable; SNMP is slower but bypasses DNS outage risk.
+- `cm-mac-discovery-method` – `dns`, `snmp`, or `db`, controlling how modem IDs are resolved. DNS honours naming conventions, SNMP queries devices directly, and DB uses the locally collected modem table for the quickest lookups.
 - `cm-mac-discovery-dns` – prefixes, suffixes, and MAC formatting when the DNS discovery method is selected. Lets you match vendor-specific FQDN schemes.
 
 ### `default`
@@ -147,6 +148,60 @@ Documenting individual handler responses is an ongoing effort; see `internal/mod
 - `Collector` loops through configured CMTS hostnames concurrently, retrieving modem lists and related SNMP tables (interface, DS/US channel, channel mapping).
 - Each modem and table is stored via thread-safe helpers in `internal/db/db_ext.go`.
 - After collecting, stale modem and interface records are pruned based on `cmts-discovery-cleanup-hours`.
+
+## Observability and Metrics
+
+The backend exposes a consolidated Prometheus endpoint at `/metrics`. Every metric uses the `dt_` prefix, split into logical subsystems so you can filter dashboards by component.
+
+The HTTP server itself is fronted by Prometheus exporter-toolkit. By default it honours `docsis-toolkit.http-port`, but you can override the bind address or apply TLS/basic-auth by supplying `--web.listen-address` and a web configuration file via `--web.config`. Set `--web.config-metrics-only` to restrict those settings to the `/metrics` endpoint while serving API/Frontend traffic on the plain http-port. When no `--web.listen-address` is supplied in this mode, metrics are served on `:9090` by default. A starter file is available at `web-config.example.yml`.
+
+### CMTS collector (`dt_cmtscollector_*`)
+- `dt_cmtscollector_cycle_duration_seconds` (histogram, `cmts`) – wall-clock runtime per CMTS sweep.
+- `dt_cmtscollector_phase_duration_seconds` (histogram, `cmts`, `phase`) – timings for SNMP sub-phases (`modem_list`, `if_table`, `ds_channel_table`, `us_channel_table`, `channel_mapping`).
+- `dt_cmtscollector_phase_errors_total` (counter, `cmts`, `phase`) – failures during each SNMP phase.
+- `dt_cmtscollector_channels_processed_total` (counter, `cmts`, `direction`) – number of downstream/upstream channels written to the DB.
+- `dt_cmtscollector_channel_mappings_processed_total` (counter, `cmts`) – channel mapping rows persisted.
+- `dt_cmtscollector_modems_processed_total` (counter, `cmts`) – modems upserted in a run.
+- `dt_cmtscollector_active_modems` (gauge, `cmts`) – modem count observed in the most recent pass.
+- `dt_cmtscollector_last_success_timestamp` (gauge, `cmts`) – Unix timestamp of the last fully completed CMTS run.
+- `dt_cmtscollector_timeout_total` (counter) – collections aborted by the 90s watchdog.
+- `dt_cmtscollector_inflight_collectors` (gauge) – concurrent CMTS goroutines.
+- `dt_cmtscollector_cleanup_duration_seconds` (histogram, `task`) – time spent purging stale modems/interfaces.
+- `dt_cmtscollector_cleanup_deleted_total` (counter, `task`) – rows removed during cleanup.
+- `dt_cmtscollector_cleanup_errors_total` (counter, `task`) – cleanup failures.
+- `dt_cmtscollector_db_errors_total` (counter, `operation`) – database write failures during collection.
+
+### API layer (`dt_api_*`)
+- `dt_api_requests_total` (counter, `route`, `method`, `status`) – request volume and response codes for `/api/modem` and `/api/cmts`.
+- `dt_api_request_duration_seconds` (histogram, `route`, `method`, `status`) – request latency.
+- `dt_api_response_size_bytes` (histogram, `route`, `method`, `status`) – compressed response payload size.
+- `dt_api_requests_in_flight` (gauge, `route`, `method`) – live requests per route.
+- `dt_api_dns_resolution_duration_seconds` (histogram, `nameserver`, `result`) – modem DNS lookup timings.
+- `dt_api_dns_resolution_errors_total` (counter, `nameserver`) – DNS failures after retry exhaustion.
+
+### SNMP client (`dt_snmp_*`)
+- `dt_snmp_requests_total` (counter, `operation`, `result`) – total SNMP operations (`connect`, `get`, `set`, `walk`, `bulk_get`).
+- `dt_snmp_request_duration_seconds` (histogram, `operation`, `result`) – latency per SNMP call.
+
+### TFTP (`dt_tftp_*`)
+- `dt_tftp_uploads_total` (counter, `result`) – uploads received by the internal server.
+- `dt_tftp_upload_duration_seconds` (histogram, `result`) – time to receive uploads.
+- `dt_tftp_upload_size_bytes` (histogram, `result`) – uploaded file size distribution.
+- `dt_tftp_wait_results_total` (counter, `result`) – success vs. timeout outcomes while waiting for files.
+- `dt_tftp_fetch_duration_seconds` / `dt_tftp_fetch_size_bytes` (histogram, `method`, `result`) – toolkit-side fetch performance for `internal`, `local`, or `http` retrieval modes.
+
+### Database layer (`dt_system_db_*`)
+- `dt_system_db_queries_total` (counter, `operation`, `result`) – executed SQLite mutations.
+- `dt_system_db_query_duration_seconds` (histogram, `operation`, `result`) – duration of the same operations.
+- `dt_system_db_size_bytes` (gauge) – current size of the SQLite file on disk.
+
+To scrape locally:
+
+```bash
+curl -s http://localhost:8080/metrics | grep '^dt_'
+```
+
+Import the `docs/observability/grafana` dashboards (WIP) or build your own to alert on collector slowdowns, DNS failures, or persistent DB issues.
 
 ## SNMP helpers
 

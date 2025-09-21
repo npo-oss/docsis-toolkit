@@ -3,12 +3,13 @@ package config
 import (
 	"fmt"
 	"io/ioutil"
-	"log"
+	"log/slog"
 	"math/rand"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"gopkg.in/yaml.v2"
 )
 
@@ -21,7 +22,7 @@ type DefaultServerConfig struct {
 	ServeFrontend         bool     `yaml:"serve-frontend"`
 	CMTSDiscoveryInterval int      `yaml:"cmts-discovery-interval"`
 	CMTSDiscoveryCleanup  int      `yaml:"cmts-discovery-cleanup-hours"`
-	CMMacDiscoveryMethod  string   `yaml:"cm-mac-discovery-method"` // "dns" or "snmp"
+	CMMacDiscoveryMethod  string   `yaml:"cm-mac-discovery-method"` // "dns", "snmp", or "db"
 	CMMacDiscoveryDNS     struct {
 		DNSPrefix    string `yaml:"dns-prefix"`
 		DNSSuffix    string `yaml:"dns-suffix"`
@@ -79,6 +80,12 @@ func LoadConfig(filename string) error {
 		Config.Debug = true
 	}
 
+	if Config.Debug {
+		logging.SetLevel(slog.LevelDebug)
+	} else {
+		logging.SetLevel(slog.LevelInfo)
+	}
+
 	// Seed the random number generator (used for selecting a random nameserver)
 	rand.Seed(time.Now().UnixNano())
 
@@ -106,13 +113,8 @@ func GetCMTSConfig(hostname string) (*DefaultSNMPConfig, error) {
 
 // LogDebug logs a debug message if debug mode is enabled
 func LogDebug(message string, args ...interface{}) {
-	if Config.Debug {
-		log.Printf("[DEBUG] "+message, args...)
+	if logging.Level() > slog.LevelDebug {
+		return
 	}
-}
-
-// Initialize logger to output to console
-func init() {
-	log.SetOutput(os.Stdout)
-	log.SetFlags(log.Lmicroseconds)
+	logging.Logger().Debug(fmt.Sprintf(message, args...))
 }

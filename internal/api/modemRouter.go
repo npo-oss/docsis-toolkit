@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
@@ -13,6 +15,8 @@ import (
 	"unicode"
 
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/modem"
 )
 
@@ -21,6 +25,16 @@ const (
 	dnsRetryCount    = 3                      // Number of DNS retry attempts
 	dnsRetryInterval = 100 * time.Millisecond // Interval between retries
 )
+
+var macSanitizer = regexp.MustCompile(`[^0-9A-Fa-f]`)
+
+func normalizeMAC(modemID string) (string, error) {
+	clean := macSanitizer.ReplaceAllString(modemID, "")
+	if len(clean) != 12 {
+		return "", fmt.Errorf("invalid MAC address: %s", modemID)
+	}
+	return strings.ToUpper(clean), nil
+}
 
 // getModemAddress converts a given modem ID in IP, hostname, or MAC address format to the expected hostname format
 func getModemAddress(modemID string) (string, error) {
@@ -87,12 +101,39 @@ func getModemAddress(modemID string) (string, error) {
 
 // resolveModemAddress attempts to resolve the modemID to an IP address with retries
 func resolveModemAddress(modemID string) (string, error) {
+	if ip := net.ParseIP(modemID); ip != nil {
+		return modemID, nil
+	}
+
+	method := strings.ToLower(config.Config.DocsisToolkit.CMMacDiscoveryMethod)
+	if method == "db" {
+		normalized, err := normalizeMAC(modemID)
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+
+			ip, err := db.GetDBExt().GetModemIPByMac(ctx, normalized)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return "", fmt.Errorf("no modem entry found for MAC %s", normalized)
+				}
+				return "", fmt.Errorf("database lookup failed for MAC %s: %w", normalized, err)
+			}
+			if ip == "" {
+				return "", fmt.Errorf("no IP recorded for MAC %s", normalized)
+			}
+			return ip, nil
+		}
+	}
+
 	// Format the modem ID if it's a MAC address
 	modemID, _ = getModemAddress(modemID)
+	logger := logging.Logger().With(slog.String("modem_id", modemID))
 
 	// Get nameservers from config.
 	nameservers := config.Config.DocsisToolkit.Nameservers
 	if len(nameservers) == 0 {
+		incDNSError("none")
 		return "", fmt.Errorf("no nameservers configured")
 	}
 	var (
@@ -117,20 +158,24 @@ func resolveModemAddress(modemID string) (string, error) {
 	// Perform DNS resolution with retries
 	var ip string
 	for attempt := 1; attempt <= dnsRetryCount; attempt++ {
+		attemptStart := time.Now()
 		ips, err := resolver.LookupIP(context.Background(), "ip", modemID)
 		if err == nil && len(ips) > 0 {
 			ip = ips[0].String()
+			observeDNSDuration(selectedNameserver, "success", time.Since(attemptStart))
 			break
 		}
+		observeDNSDuration(selectedNameserver, "error", time.Since(attemptStart))
 
-		log.Printf("DNS resolution attempt %d for %s using %s failed: %v", attempt, modemID, selectedNameserver, err)
+		logger.Warn("dns resolution attempt failed", slog.Int("attempt", attempt), slog.String("nameserver", selectedNameserver), slog.Any("err", err))
 		if attempt < dnsRetryCount {
 			time.Sleep(dnsRetryInterval)
 		} else {
+			incDNSError(selectedNameserver)
 			return "", fmt.Errorf("DNS resolution failed for %s after %d attempts", modemID, dnsRetryCount)
 		}
 	}
-	log.Printf("Successfully resolved %s to IP %s using %s", modemID, ip, selectedNameserver)
+	logger.Info("resolved modem address", slog.String("ip", ip), slog.String("nameserver", selectedNameserver))
 	return ip, nil
 }
 

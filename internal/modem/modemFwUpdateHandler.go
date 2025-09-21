@@ -3,13 +3,14 @@ package modem
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
@@ -63,7 +64,7 @@ func ModemAvaliableFwUpdateHandler(w http.ResponseWriter, r *http.Request, modem
 	// Send JSON response.
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		log.Printf("Failed to send response: %v", err)
+		logging.Logger().Error("failed to encode modem firmware response", slog.Any("err", err))
 		http.Error(w, "Failed to send response", http.StatusInternalServerError)
 	}
 }
