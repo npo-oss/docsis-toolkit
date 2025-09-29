@@ -1,15 +1,53 @@
 // Lightweight API helper centralized for POST JSON endpoints
 // Exposes window.api with small, focused methods
 
+
 (function () {
   const api = {};
 
+  let currentScopeId = 'global';
+  let currentController = new AbortController();
+
+  function newController() {
+    currentController = new AbortController();
+    return currentController;
+  }
+
+  api.setScope = function setScope(id) {
+    if (id && id !== currentScopeId) {
+      try { currentController.abort(); } catch (_) {}
+      currentScopeId = id;
+      newController();
+    } else if (!id) {
+      // no change but ensure controller exists
+      if (!currentController) newController();
+    }
+    return currentScopeId;
+  };
+
+  api.bumpScope = function bumpScope() {
+    // Abort all pending requests within the same logical scope and create a fresh signal
+    try { currentController.abort(); } catch (_) {}
+    newController();
+  };
+
+  api.isAbort = function isAbort(err) {
+    return err && (err.name === 'AbortError' || String(err.message || '').toLowerCase().includes('abort'));
+  };
+
   async function request(url, options = {}) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Accept': 'application/json', ...(options.headers || {}) },
-      body: options.body,
-    });
+    const { method = 'POST', headers = {}, body, ...rest } = options;
+    const fetchOptions = {
+      method,
+      headers: { 'Accept': 'application/json', ...headers },
+      ...rest,
+    };
+    // Provide an AbortSignal by default bound to the current scope unless caller supplied one
+    if (!fetchOptions.signal) fetchOptions.signal = currentController.signal;
+    if (body !== undefined && method !== 'GET' && method !== 'HEAD') {
+      fetchOptions.body = body;
+    }
+    const res = await fetch(url, fetchOptions);
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       throw new Error(`HTTP ${res.status}${text ? `: ${text}` : ''}`);
@@ -38,6 +76,7 @@
     });
   };
 
+  api.getCmtsModemTree = () => request('/api/cmts/modem-tree', { method: 'GET' });
+
   window.api = api;
 })();
-

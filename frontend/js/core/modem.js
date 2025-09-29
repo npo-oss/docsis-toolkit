@@ -81,12 +81,27 @@
     el.innerHTML = text ? `<p class='text-danger'>${text}</p>` : '';
   }
 
-  // Inject a centred spinner into a container while data loads.
+  // Inject a centred loading state into a container while data loads.
+  // For chart containers, show a skeleton placeholder; otherwise show a spinner.
   function showSpinner(target) {
     const el = getElement(target);
     if (!el || !window.dom || typeof window.dom.spinner !== 'function') return el;
     el.innerHTML = '';
     el.classList.add('position-relative');
+
+    const isChartContainer = el.classList.contains('chart-container');
+    if (isChartContainer) {
+      const skeleton = document.createElement('div');
+      // glow on small screens; wave on md+ screens
+      const prefersWave = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(min-width: 768px)').matches;
+      skeleton.className = (prefersWave ? 'placeholder-wave' : 'placeholder-glow') + ' w-100 h-100';
+      const bar = document.createElement('span');
+      bar.className = 'placeholder w-100 h-100 d-block';
+      skeleton.appendChild(bar);
+      el.appendChild(skeleton);
+      return skeleton;
+    }
+
     const wrapper = document.createElement('div');
     wrapper.className = 'd-flex justify-content-center py-3';
     wrapper.appendChild(window.dom.spinner({ small: true }));
@@ -112,13 +127,31 @@
       return Promise.reject(new Error('api.getStatus unavailable'));
     }
     const table = getElement(tableId);
-    if (table) table.innerHTML = '';
+    if (table && !silent) {
+      // Bootstrap 5 placeholder-based skeleton for a quick, lightweight loading state
+      const tbody = table.tBodies[0] || table.appendChild(document.createElement('tbody'));
+      tbody.innerHTML = '';
+      for (let i = 0; i < 5; i++) {
+        const tr = document.createElement('tr');
+        const th = document.createElement('th');
+        const td = document.createElement('td');
+        th.innerHTML = '<span class="placeholder-glow"><span class="placeholder col-6"></span></span>';
+        td.innerHTML = '<span class="placeholder-glow"><span class="placeholder col-8"></span></span>';
+        tr.appendChild(th); tr.appendChild(td); tbody.appendChild(tr);
+      }
+    } else if (table) {
+      table.innerHTML = '';
+    }
     return window.api.getStatus(modemId)
       .then((data) => {
         if (table) window.dom.setTableRows(table, statusRows(data, statusSet));
         return data;
       })
       .catch((err) => {
+        if (window.api && typeof window.api.isAbort === 'function' && window.api.isAbort(err)) {
+          // Ignore aborted requests
+          return;
+        }
         if (!silent && table) renderError(table, errorMessage);
         throw err;
       });
@@ -132,10 +165,26 @@
       updateUrl = true,
     } = opts;
 
+    function normalizeModemId(value) {
+      const raw = String(value || '').trim();
+      const hex = raw.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+      if (hex.length === 12) return hex.match(/.{1,2}/g).join(':');
+      return raw;
+    }
+
     return function onSubmit(event) {
       if (event) event.preventDefault();
+      if (window.api && typeof window.api.bumpScope === 'function') {
+        // Cancel any in-flight requests for this page before issuing a new fetch
+        window.api.bumpScope();
+      }
       const input = document.getElementById(inputId);
-      const modemId = input ? input.value.trim() : '';
+      let modemId = input ? input.value.trim() : '';
+      const normalized = normalizeModemId(modemId);
+      if (input && normalized !== modemId) {
+        input.value = normalized;
+        modemId = normalized;
+      }
       if (!modemId) {
         window.alert(alertMessage);
         return;

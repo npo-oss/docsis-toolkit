@@ -22,6 +22,11 @@ func CMTSRouter(w http.ResponseWriter, r *http.Request) {
 		function = pathParts[4]
 	}
 
+	if hostname == "modem-tree" && function == "" {
+		cmts.CMTSModemTreeHandler(w, r)
+		return
+	}
+
 	// Get CMTS configuration
 	cmtsConfig, err := config.GetCMTSConfig(hostname)
 	if err != nil {

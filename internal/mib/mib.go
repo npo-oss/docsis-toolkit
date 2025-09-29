@@ -27,6 +27,15 @@ var (
 	DocsPnmCmUsPreEqFileEnable                                  = registerOID("docsPnmCmUsPreEqFileEnable", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.1")                                // refer to mib
 	DocsIf31CmUsOfdmaChanPreEqEnabled                           = registerOID("docsIf31CmUsOfdmaChanPreEqEnabled", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.11")                          // refer to mib
 	DocsIf31CmUsOfdmaChanTxPower                                = registerOID("docsIf31CmUsOfdmaChanTxPower", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.10")                               // refer to mib
+	DocsIf31CmUsOfdmaChanSubcarrierZeroFreq                     = registerOID("docsIf31CmUsOfdmaChanSubcarrierZeroFreq", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.2")                     // Hz
+	DocsIf31CmUsOfdmaChanFirstActiveSubcarrierNum               = registerOID("docsIf31CmUsOfdmaChanFirstActiveSubcarrierNum", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.3")               // index
+	DocsIf31CmUsOfdmaChanLastActiveSubcarrierNum                = registerOID("docsIf31CmUsOfdmaChanLastActiveSubcarrierNum", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.4")                // index
+	DocsIf31CmUsOfdmaChanNumActiveSubcarriers                   = registerOID("docsIf31CmUsOfdmaChanNumActiveSubcarriers", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.5")                   // count
+	DocsIf31CmUsOfdmaChanSubcarrierSpacing                      = registerOID("docsIf31CmUsOfdmaChanSubcarrierSpacing", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.6")                      // kHz (enum)
+	DocsIf31CmUsOfdmaChanCyclicPrefix                           = registerOID("docsIf31CmUsOfdmaChanCyclicPrefix", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.7")                           // samples @102.4Msps
+	DocsIf31CmUsOfdmaChanRollOffPeriod                          = registerOID("docsIf31CmUsOfdmaChanRollOffPeriod", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.8")                          // samples
+	DocsIf31CmUsOfdmaChanNumSymbolsPerFrame                     = registerOID("docsIf31CmUsOfdmaChanNumSymbolsPerFrame", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.9")                     // count
+	DocsIf31CmUsOfdmaChanChannelId                              = registerOID("docsIf31CmUsOfdmaChanChannelId", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.12")                             // channel id
 	DocsPnmCmDsConstDispTrigEnable                              = registerOID("docsPnmCmDsConstDispTrigEnable", ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.1")                             // refer to mib
 	DocsPnmCmDsConstDispModOrderOffset                          = registerOID("docsPnmCmDsConstDispModOrderOffset", ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.2")                         // refer to mib
 	DocsPnmCmDsConstDispNumSampleSymb                           = registerOID("docsPnmCmDsConstDispNumSampleSymb", ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.3")                          // refer to mib
@@ -53,6 +62,7 @@ var (
 	SysLocation                                                 = registerOID("sysLocation", ".1.3.6.1.2.1.1.6.0")                                                                // https://oidref.com/1.3.6.1.2.1.1.6
 	IfPhysAddress                                               = registerOID("ifPhysAddress", ".1.3.6.1.2.1.2.2.1.6")                                                            // https://oidref.com/1.3.6.1.2.1.2.2.1.6
 	IfName                                                      = registerOID("ifName", ".1.3.6.1.2.1.31.1.1.1.1")                                                                // https://oidref.com/1.3.6.1.2.1.31.1.1.1.1
+	IfAlias                                                     = registerOID("ifAlias", ".1.3.6.1.2.1.31.1.1.1.18")                                                              // https://oidref.com/1.3.6.1.2.1.31.1.1.1.18
 	DocsDevSerialNumber                                         = registerOID("docsDevSerialNumber", ".1.3.6.1.2.1.69.1.1.4.0")                                                   // https://oidref.com/1.3.6.1.2.1.69.1.1.4
 	DocsDevMaxCpe                                               = registerOID("docsDevMaxCpe", ".1.3.6.1.2.1.69.1.1.7.0")                                                         // https://oidref.com/1.3.6.1.2.1.69.1.1.7
 	DocsDevSwServer                                             = registerOID("docsDevSwServer", ".1.3.6.1.2.1.69.1.3.1.0")                                                       // https://oidref.com/1.3.6.1.2.1.69.1.3.1

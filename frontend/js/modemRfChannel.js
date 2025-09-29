@@ -94,6 +94,7 @@ function fetchModemRfChannel(modemId) {
             }
         })
         .catch(error => {
+            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
             console.error('Error fetching RF channel data:', error);
             rfChannelDownstreamTable.innerHTML = "<tr><td colspan='12' class='text-danger text-center'>Error fetching downstream RF channel data. Please try again.</td></tr>";
             rfChannelUpstreamTable.innerHTML = "<tr><td colspan='8' class='text-danger text-center'>Error fetching upstream RF channel data. Please try again.</td></tr>";

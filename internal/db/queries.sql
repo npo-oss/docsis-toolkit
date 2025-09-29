@@ -70,10 +70,11 @@ WHERE
     ifIndex = ?;
 
 -- name: InsertOrUpdateIfTable :exec
-INSERT INTO cmts_if_table (cmts_hostname, ifIndex, ifName, last_updated)
-VALUES (?, ?, ?, strftime('%s', 'now'))
+INSERT INTO cmts_if_table (cmts_hostname, ifIndex, ifName, ifAlias, last_updated)
+VALUES (?, ?, ?, ?, strftime('%s', 'now'))
 ON CONFLICT(cmts_hostname, ifIndex) DO UPDATE SET
     ifName = excluded.ifName,
+    ifAlias = excluded.ifAlias,
     last_updated = strftime('%s', 'now');
 -- name: InsertOrUpdateDsChannelTable :exec
 INSERT INTO cmts_ds_ch_table (cmts_hostname, ifIndex, ch_id, ch_type, freq, width, modulation, last_updated)
@@ -101,6 +102,19 @@ INSERT INTO cmts_us_ds_md_mapping (cmts_hostname, us_ifIndex, ds_ifIndex, md_ifI
 VALUES (?, ?, ?, ?, strftime('%s', 'now'))
 ON CONFLICT(cmts_hostname, us_ifIndex, ds_ifIndex, md_ifIndex) DO UPDATE SET
     last_updated = strftime('%s', 'now');
+
+-- name: GetCmtsModemTree :many
+SELECT
+    cm.cmts_hostname,
+    cm.cmts_md_if_index,
+    cm.cm_mac,
+    it.ifName,
+    it.ifAlias
+FROM cmts_modems cm
+LEFT JOIN cmts_if_table it
+    ON cm.cmts_hostname = it.cmts_hostname
+    AND cm.cmts_md_if_index = it.ifIndex
+ORDER BY cm.cmts_hostname, cm.cmts_md_if_index, cm.cm_mac;
 
 -- name: DeleteStaleIfEntries :exec
 DELETE FROM cmts_if_table WHERE last_updated < ?;

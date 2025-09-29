@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS cmts_if_table (
     cmts_hostname TEXT NOT NULL,
     ifIndex INTEGER NOT NULL,
     ifName TEXT NOT NULL,
+    ifAlias TEXT,
     last_updated INTEGER NOT NULL,
     PRIMARY KEY (cmts_hostname, ifIndex)
 );

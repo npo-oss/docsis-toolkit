@@ -48,6 +48,7 @@ function fetchModemAtdmaPreEq(modemId) {
                     if (tabsWrapper) tabsWrapper.classList.remove('d-none');
                 })
                 .catch((error) => {
+                    if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
                     console.error('Error fetching ATDMA PreEq data:', error);
                     modemUi.renderError(chartContainer, 'Error fetching ATDMA PreEq data. Please try again.');
                     modemUi.renderError(icfrContainer, 'Error fetching in-channel frequency response. Please try again.');
@@ -55,6 +56,7 @@ function fetchModemAtdmaPreEq(modemId) {
                 });
         })
         .catch((error) => {
+            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
             console.error('Error fetching modem status:', error);
         });
 }

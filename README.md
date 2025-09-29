@@ -121,3 +121,18 @@ For a deeper walk-through, including response schemas, refer to `docs/backend.md
 - Configuration field reference and operational notes: `docs/backend.md#configuration-reference`
 
 Happy troubleshooting!
+## Frontend (Bootstrap 5)
+- Location: `frontend/` (served when `-f frontend` or `docsis-toolkit.serve-frontend: true`).
+- Stack: Bootstrap 5.3 (CSS + `bootstrap.bundle.min.js`), Bootstrap Icons, vanilla JS (no jQuery).
+- Conventions:
+  - Use Bootstrap utilities for layout (`d-flex`, `gap-*`, `row`/`col-*`); avoid legacy BS4 classes.
+  - Use `data-bs-*` attributes for components (tabs, dropdowns, offcanvas).
+  - Prefer Bootstrap Icons (`<i class="bi bi-*"></i>`) for glyphs.
+  - Show loading states via shared helpers in `js/core/modem.js`:
+    - `modemUi.loadStatus(...)` renders table skeletons while fetching.
+    - `modemUi.showSpinner(container)` shows a placeholder skeleton for `.chart-container`.
+  - Build page markup with `js/main.js` page config; feature logic sits in `js/*.js` files per page.
+
+### Updating vendor assets
+- Replace `frontend/css/bootstrap.min.css` and `frontend/js/bootstrap.bundle.min.js` with new versions as needed.
+- Bootstrap Icons are local (`frontend/css/bootstrap-icons.min.css` + `frontend/fonts/*`). Ensure font URLs in the CSS point to `../fonts/...`.

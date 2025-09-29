@@ -24,11 +24,19 @@
     const className = ['spinner-border', 'text-primary'];
     if (small) className.push('spinner-border-sm');
     const s = el('div', { className: className.join(' '), attrs: { role: 'status' } });
-    s.appendChild(el('span', { className: 'sr-only', text: 'Loading...' }));
+    s.appendChild(el('span', { className: 'visually-hidden', text: 'Loading...' }));
     return s;
   }
-  function alert(kind, text) {
-    return el('div', { className: `alert alert-${kind}`, text });
+  function alert(kind, text, opts = {}) {
+    const { dismissible = false } = opts;
+    if (!dismissible) {
+      return el('div', { className: `alert alert-${kind}`, text });
+    }
+    const wrapper = el('div', { className: `alert alert-${kind} alert-dismissible fade show`, attrs: { role: 'alert' } });
+    wrapper.appendChild(el('span', { text }));
+    const closeBtn = el('button', { className: 'btn-close', attrs: { type: 'button', 'data-bs-dismiss': 'alert', 'aria-label': 'Close' } });
+    wrapper.appendChild(closeBtn);
+    return wrapper;
   }
   // Populate a <table> with key/value rows; values are stringified via textContent.
   function setTableRows(tableEl, rows) {
@@ -44,4 +52,27 @@
   }
 
   window.dom = { qs, qsa, clear, el, spinner, alert, setTableRows };
+})();
+
+// Clipboard helper (best-effort fallback)
+(function () {
+  function copyToClipboard(text) {
+    if (!text) return Promise.resolve();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(String(text));
+    }
+    return new Promise((resolve) => {
+      const ta = document.createElement('textarea');
+      ta.value = String(text);
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      resolve();
+    });
+  }
+  window.dom = Object.assign({}, window.dom, { copyToClipboard });
 })();

@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -145,6 +146,35 @@ func parseMAC(value []byte) string {
 	return fmt.Sprintf("%02X%02X%02X%02X%02X%02X", value[0], value[1], value[2], value[3], value[4], value[5])
 }
 
+func buildIfStringMap(results []gosnmp.SnmpPDU, baseOID string) map[uint64]string {
+	values := make(map[uint64]string)
+	prefix := baseOID + "."
+	for _, pdu := range results {
+		indexStr := strings.TrimPrefix(pdu.Name, prefix)
+		if indexStr == pdu.Name {
+			continue
+		}
+		ifIndex, err := strconv.ParseUint(indexStr, 10, 64)
+		if err != nil {
+			config.LogDebug("Skipping invalid ifIndex for OID %s: %s", baseOID, indexStr)
+			continue
+		}
+		values[ifIndex] = snmpValueToString(pdu.Value)
+	}
+	return values
+}
+
+func snmpValueToString(value interface{}) string {
+	switch v := value.(type) {
+	case string:
+		return v
+	case []byte:
+		return string(v)
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
 // RetrieveCMTSIfTable walks the IfName MIB to get all interface indexes and names for a CMTS,
 // then writes the data into the DB using DBExt function.
 func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *config.DefaultSNMPConfig) error {
@@ -164,6 +194,13 @@ func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *confi
 		return fmt.Errorf("failed to retrieve IfName values: %w", err)
 	}
 
+	ifAliasResults, err := snmp.SNMPWalk(snmpClient, mib.IfAlias)
+	if err != nil {
+		logger.Warn("failed to retrieve IfAlias values", slog.Any("err", err))
+	}
+
+	aliasByIndex := buildIfStringMap(ifAliasResults, mib.IfAlias)
+
 	dbExt := db.GetDBExt()
 	// Process retrieved IfName values
 	for _, pdu := range ifNameResults {
@@ -176,9 +213,12 @@ func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *confi
 		}
 
 		// Convert SNMP string value properly
-		ifName := ""
-		if val, ok := pdu.Value.([]byte); ok {
-			ifName = string(val)
+		ifName := snmpValueToString(pdu.Value)
+
+		alias := aliasByIndex[ifIndex]
+		aliasValue := sql.NullString{}
+		if alias != "" {
+			aliasValue = sql.NullString{String: alias, Valid: true}
 		}
 
 		// Use DBExt to store the ifTable entry.
@@ -186,6 +226,7 @@ func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *confi
 			CmtsHostname: hostname,
 			Ifindex:      int64(ifIndex),
 			Ifname:       ifName,
+			Ifalias:      aliasValue,
 		}); err != nil {
 			logger.Warn("failed to store iftable entry", slog.Int64("ifindex", int64(ifIndex)), slog.String("ifname", ifName), slog.Any("err", err))
 			cmtsCollectorDBErrors.WithLabelValues("if_table").Inc()

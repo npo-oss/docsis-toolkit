@@ -13,11 +13,13 @@ function fetchModemOfdmMer(modemId) {
                     createOfdmMerChart('ofdmMerChart', ofdmMerData.OfdmMerData);
                 })
                 .catch((error) => {
+                    if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
                     console.error('Error fetching OFDM MER data:', error);
                     modemUi.renderError(chartContainerId, 'Error fetching OFDM MER data. Please try again.');
                 });
         })
         .catch((error) => {
+            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
             console.error('Error fetching modem status:', error);
         });
 }

@@ -15,11 +15,13 @@ function fetchModemOfdmConstellation(modemId) {
                     renderOfdmConstellationCharts(data);
                 })
                 .catch((error) => {
+                    if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
                     console.error("Error fetching OFDM Constellation Data:", error);
                     modemUi.renderError(chartContainer, 'Error fetching OFDM Constellation Data. Please try again.');
                 });
         })
         .catch((error) => {
+            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
             console.error('Error fetching modem status:', error);
         });
 }
