@@ -5,14 +5,17 @@
     refreshButton: null,
     refreshHandler: null,
     loading: false,
+    liveMode: false,
   };
 
 
   const domainModemIndex = new Map();
+  const domainMeta = new Map(); // domainId -> { hostname, name }
   const modemInfoNodes = new Map();
   const modemDetailsCache = new Map();
   const modemDetailPromises = new Map();
   const renderedDomains = new Set();
+  const domainFetchPromises = new Map();
 
   const CACHE_TTL_MS = 60 * 1000;
 
@@ -53,16 +56,40 @@
     button.addEventListener('click', handler);
     state.refreshButton = button;
     state.refreshHandler = handler;
+    // Add Live status switch next to the refresh button
+    const parent = button.parentElement || button;
+    if (parent && !parent.querySelector('#cmts-tree-live-toggle')) {
+      const wrap = document.createElement('span');
+      wrap.className = 'form-check form-switch d-inline-flex align-items-center me-3';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'form-check-input';
+      input.id = 'cmts-tree-live-toggle';
+      input.checked = !!state.liveMode;
+      const label = document.createElement('label');
+      label.className = 'form-check-label ms-1';
+      label.setAttribute('for', 'cmts-tree-live-toggle');
+      label.textContent = 'Live status';
+      input.addEventListener('change', () => {
+        state.liveMode = !!input.checked;
+        if (state.liveMode) {
+          renderedDomains.forEach((domainId) => { maybePrefetchDomain(domainId); });
+        }
+      });
+      wrap.appendChild(input);
+      wrap.appendChild(label);
+      parent.insertBefore(wrap, button);
+    }
   }
 
   async function loadTree() {
-    if (!window.api || typeof window.api.getCmtsModemTree !== 'function') {
+    if (!window.api || typeof window.api.getCmtsModemTreeSummary !== 'function') {
       showError('API helper unavailable.');
       return;
     }
     setLoading(true);
     try {
-      const data = await window.api.getCmtsModemTree();
+      const data = await window.api.getCmtsModemTreeSummary();
       renderTree(Array.isArray(data?.cmts) ? data.cmts : []);
     } catch (error) {
       if (window.api && typeof window.api.isAbort === 'function' && window.api.isAbort(error)) {
@@ -142,6 +169,8 @@
     modemInfoNodes.clear();
     renderedDomains.clear();
     container.innerHTML = '';
+    
+    // Live status toggle moved next to the page refresh button
 
     if (!cmtsList.length) {
       showInfo('No modem records found in the local database.');
@@ -182,6 +211,7 @@
 
       cmts.domains.forEach((domain, domainIndex) => {
         const domainId = `${cmtsId}-domain-${domain.ifindex}-${domainIndex}`;
+        domainMeta.set(domainId, { hostname: cmts.hostname, name: domain.name || `Mac-Domain ${domain.ifindex}` });
         domainModemIndex.set(domainId, Array.isArray(domain.modems) ? domain.modems : []);
         const domainRow = createRow({
           level: 1,
@@ -246,15 +276,47 @@
     renderedDomains.add(domainId);
     const fragment = document.createDocumentFragment();
     const modems = domainModemIndex.get(domainId) || [];
+    if (!modems.length) {
+      const meta = domainMeta.get(domainId);
+      if (!meta) return;
+      // show loading row
+      const loadingRow = document.createElement('tr');
+      loadingRow.className = 'tree-row';
+      loadingRow.dataset.parent = domainId;
+      const td = document.createElement('td');
+      td.colSpan = 1;
+      td.textContent = 'Loading…';
+      loadingRow.appendChild(td);
+      placeholder.replaceWith(loadingRow);
+      fetchDomainModems(domainId, meta).then(() => {
+        // remove old children rows
+        const rows = table.querySelectorAll(`tr[data-parent='${domainId}']`);
+        rows.forEach((row) => row.remove());
+        // insert fresh placeholder and recurse to render
+        const ph = document.createElement('tr');
+        ph.className = 'tree-row d-none';
+        ph.dataset.node = `${domainId}__placeholder`;
+        ph.dataset.parent = domainId;
+        ph.dataset.placeholder = 'true';
+        const parentRow = table.querySelector(`tr[data-node='${domainId}']`);
+        if (parentRow) parentRow.insertAdjacentElement('afterend', ph);
+        // allow render to proceed
+        renderedDomains.delete(domainId);
+        renderDomainModems(domainId);
+      }).catch((err) => {
+        console.error('Failed to load domain modems', err);
+        loadingRow.classList.add('text-danger');
+        loadingRow.firstChild.textContent = 'Failed to load';
+      });
+      return;
+    }
     modems.forEach((modem, modemIndex) => {
       const modemRow = createRow({
         level: 2,
         nodeId: `${domainId}-modem-${modemIndex}`,
         parentId: domainId,
         isLeaf: true,
-        cells: [
-          createLeafCell(modem),
-        ],
+        cells: [ createLeafCell(modem) ],
       });
       fragment.appendChild(modemRow);
     });
@@ -264,26 +326,28 @@
     maybePrefetchDomain(domainId);
   }
 
+  function fetchDomainModems(domainId, { hostname, name }) {
+    if (!window.api || typeof window.api.getCmtsDomainModems !== 'function') {
+      return Promise.reject(new Error('api.getCmtsDomainModems unavailable'));
+    }
+    if (domainFetchPromises.has(domainId)) return domainFetchPromises.get(domainId);
+    const p = window.api.getCmtsDomainModems(hostname, name)
+      .then((data) => {
+        const cmts = Array.isArray(data?.cmts) ? data.cmts[0] : null;
+        const domain = cmts && Array.isArray(cmts.domains) ? cmts.domains[0] : null;
+        const modems = domain && Array.isArray(domain.modems) ? domain.modems : [];
+        domainModemIndex.set(domainId, modems);
+        return modems;
+      })
+      .finally(() => {
+        domainFetchPromises.delete(domainId);
+      });
+    domainFetchPromises.set(domainId, p);
+    return p;
+  }
+
   function createDomainCell(targetId, domain) {
     const td = document.createElement('td');
-    const hasChildren = Array.isArray(domain.modems) && domain.modems.length > 0;
-    if (!hasChildren) {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'tree-label';
-      const label = document.createElement('span');
-      label.textContent = buildDomainLabel(domain);
-      wrapper.appendChild(label);
-      if (domain.alias) {
-        const alias = document.createElement('span');
-        alias.className = 'tree-subtitle text-muted small';
-        alias.textContent = domain.alias;
-        wrapper.appendChild(alias);
-      }
-      td.appendChild(wrapper);
-      const badge = createCountBadge(domain.modem_count);
-      if (badge) td.appendChild(badge);
-      return td;
-    }
     const button = createToggleButton(targetId, buildDomainLabel(domain), {
       subtitle: domain.alias || '',
       count: domain.modem_count,
@@ -324,6 +388,11 @@
     meta.className = 'tree-modem-meta';
     wrapper.appendChild(meta);
     modemInfoNodes.set(mac, meta);
+    const seeded = {};
+    if (modem.vendor) seeded.vendor = modem.vendor;
+    if (modem.model) seeded.model = modem.model;
+    if (modem.docsDevSwCurrentVers) seeded.docsDevSwCurrentVers = modem.docsDevSwCurrentVers;
+    modemDetailsCache.set(mac, { data: seeded, fetchedAt: Date.now(), live: false });
     updateModemMeta(mac);
 
     const reloadBtn = document.createElement('button');
@@ -334,7 +403,7 @@
     reloadBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      ensureModemDetails(mac, { force: true });
+      ensureModemDetails(mac, { force: true, live: true });
     });
     wrapper.appendChild(reloadBtn);
 
@@ -390,14 +459,15 @@
   function maybePrefetchDomain(domainId) {
     const modems = domainModemIndex.get(domainId);
     if (!Array.isArray(modems) || modems.length === 0) return;
+    if (!state.liveMode) return;
     modems.forEach((modem) => {
       const mac = modem?.mac;
       if (!mac) return;
-      ensureModemDetails(mac).catch(() => {});
+      ensureModemDetails(mac, { force: true, live: true }).catch(() => {});
     });
   }
 
-  function ensureModemDetails(mac, { force = false } = {}) {
+  function ensureModemDetails(mac, { force = false, live = false } = {}) {
     if (!mac) return Promise.resolve();
     const now = Date.now();
     const cached = modemDetailsCache.get(mac);
@@ -409,6 +479,13 @@
       updateModemMeta(mac);
       return modemDetailPromises.get(mac);
     }
+    if (!live) {
+      if (cached) {
+        updateModemMeta(mac);
+        return Promise.resolve(cached.data);
+      }
+      return Promise.resolve();
+    }
     if (!window.api || typeof window.api.getStatus !== 'function') {
       const err = new Error('api.getStatus unavailable');
       setModemError(mac, err.message);
@@ -417,7 +494,7 @@
     const identifier = toColonMac(mac);
     const promise = window.api.getStatus(identifier)
       .then((data) => {
-        modemDetailsCache.set(mac, { data: data || {}, fetchedAt: Date.now() });
+        modemDetailsCache.set(mac, { data: data || {}, fetchedAt: Date.now(), live: true });
         updateModemMeta(mac);
         return data;
       })
@@ -451,7 +528,7 @@
       if (data.vendor) details.push({ label: 'Vendor', value: data.vendor, hideLabel: true });
       if (data.model) details.push({ label: 'Model', value: data.model, hideLabel: true });
       if (data.docsDevSwCurrentVers) details.push({ label: 'SW', value: data.docsDevSwCurrentVers });
-      renderModemDetails(node, details, { stale: Boolean(entry && Date.now() - entry.fetchedAt >= CACHE_TTL_MS) });
+      renderModemDetails(node, details, { stale: Boolean(entry && Date.now() - entry.fetchedAt >= CACHE_TTL_MS), live: Boolean(entry && entry.live) });
       return;
     }
     if (modemDetailPromises.has(mac)) {
@@ -470,7 +547,7 @@
     node.textContent = message || 'error';
   }
 
-  function renderModemDetails(node, details, { stale } = {}) {
+  function renderModemDetails(node, details, { stale, live } = {}) {
     node.innerHTML = '';
     if (!details.length) {
       node.classList.add('text-muted');
@@ -482,6 +559,12 @@
         badge.textContent = hideLabel ? value : `${label}: ${value}`;
         node.appendChild(badge);
       });
+    }
+    if (live) {
+      const liveBadge = document.createElement('span');
+      liveBadge.className = 'badge bg-success tree-meta-badge ms-1';
+      liveBadge.textContent = 'Live';
+      node.appendChild(liveBadge);
     }
     if (stale) {
       const dot = document.createElement('span');
@@ -569,7 +652,17 @@
 
   // Removed legacy custom menu handlers in favor of Bootstrap dropdowns
 
-  window.cmtsModemTree = { init };
+  // Public API for page integration
+  window.cmtsModemTree = {
+    init,
+    refresh: () => { if (typeof loadTree === 'function') loadTree(); },
+    setLiveMode: (v) => {
+      state.liveMode = !!v;
+      if (state.liveMode) {
+        renderedDomains.forEach((domainId) => { maybePrefetchDomain(domainId); });
+      }
+    },
+  };
 
   function formatPlural(count, label) {
     const suffix = count === 1 ? label : `${label}s`;

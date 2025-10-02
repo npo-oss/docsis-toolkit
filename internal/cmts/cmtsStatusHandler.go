@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
@@ -19,11 +20,13 @@ type CMTSStatusResponse struct {
 
 // CMTSStatusHandler retrieves the system uptime and modem status counts of a CMTS
 func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, cmtsConfig *config.DefaultSNMPConfig) {
-	config.LogDebug("Found CMTS configuration for hostname: %s", hostname)
+	start := time.Now()
+	config.LogDebug("status: cmts=%s starting", hostname)
 
 	// Create SNMP client
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig)
 	if err != nil {
+		config.LogDebug("status: cmts=%s snmp connect error=%v", hostname, err)
 		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -32,6 +35,7 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	// Perform SNMP Get for system uptime
 	result, err := snmp.SNMPGet(snmpClient, mib.SysUpTime)
 	if err != nil || len(result.Variables) == 0 {
+		config.LogDebug("status: cmts=%s uptime get error=%v vars=%d", hostname, err, len(result.Variables))
 		http.Error(w, "Failed to retrieve system uptime", http.StatusInternalServerError)
 		return
 	}
@@ -40,6 +44,7 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	modemCounts := make(map[string]uint64)
 	modemStatusWalkResults, err := snmp.SNMPWalk(snmpClient, mib.DocsIf3CmtsCmRegStatusValue)
 	if err != nil {
+		config.LogDebug("status: cmts=%s modem status walk error=%v", hostname, err)
 		http.Error(w, "Failed to retrieve modem counts", http.StatusInternalServerError)
 		return
 	}
@@ -69,6 +74,12 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 	}
+	// Log summary after successful response encode
+	total := uint64(0)
+	for _, v := range modemCounts {
+		total += v
+	}
+	config.LogDebug("status: cmts=%s uptime=%d modems_total=%d in %s", hostname, response.SysUptime, total, time.Since(start))
 }
 
 // Helper function to parse modem status value into a string

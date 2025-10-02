@@ -76,7 +76,14 @@
     });
   };
 
-  api.getCmtsModemTree = () => request('/api/cmts/modem-tree', { method: 'GET' });
+  // CMTS tree APIs
+  api.getCmtsModemTreeSummary = () => request('/api/cmts/modem-tree', { method: 'GET' });
+  api.getCmtsDomainModems = (hostname, domain) => {
+    const params = new URLSearchParams();
+    params.set('cmts', hostname);
+    params.set('domain', domain);
+    return request(`/api/cmts/modem-tree?${params.toString()}`, { method: 'GET' });
+  };
 
   window.api = api;
 })();

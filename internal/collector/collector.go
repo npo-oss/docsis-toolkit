@@ -133,8 +133,11 @@ func Collector() {
 	// Wait for all CMTS routines to finish.
 	wg.Wait()
 
-	// Cleanup stale DB entries.
+	// Collect modem sysDescr for all known modems.
 	ctx := context.Background()
+	CollectModemSysDescr(ctx)
+
+	// Cleanup stale DB entries.
 	cleanupTimer := time.Now()
 	if err := CleanupStaleModems(ctx); err != nil {
 		logging.Logger().Error("failed to clean up stale modems", slog.Any("err", err))
@@ -148,5 +151,13 @@ func Collector() {
 		cmtsCollectorCleanupErrors.WithLabelValues("interfaces").Inc()
 	} else {
 		cmtsCollectorCleanupDuration.WithLabelValues("interfaces").Observe(time.Since(cleanupTimer).Seconds())
+	}
+	// Remove orphaned modem_sysdescr entries
+	cleanupTimer = time.Now()
+	if err := CleanupOrphanedModemSysDescr(ctx); err != nil {
+		logging.Logger().Error("failed to clean up orphaned modem sysdescr", slog.Any("err", err))
+		cmtsCollectorCleanupErrors.WithLabelValues("sysdescr").Inc()
+	} else {
+		cmtsCollectorCleanupDuration.WithLabelValues("sysdescr").Observe(time.Since(cleanupTimer).Seconds())
 	}
 }

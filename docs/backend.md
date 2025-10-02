@@ -101,21 +101,21 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 
 ### CMTS router (`internal/api/cmtsRouter.go`)
 
-- Path: `/api/cmts/{hostname}/{function}`.
-- Fetches CMTS-specific configuration via `config.GetCMTSConfig` and initialises SNMP clients.
-- Exposes operations such as listing modems, retrieving channel tables, and exporting interface/US/DS data.
+- Base path: `/api/cmts/`.
+- Fetches CMTS-specific configuration via `config.GetCMTSConfig` for hostname-scoped requests.
 
-#### GET `/api/cmts/{hostname}/status`
-- Response: `CMTSStatusResponse` with uptime and modem counts grouped by registration state.
-- Errors arise from SNMP connection failures or missing CMTS config entries.
-
-#### GET `/api/cmts/{hostname}/modemlist`
-- Live SNMP walk using `CMTSModemListHandler`; returns active modems with service flows, upstream/downstream channel assignments, and signal metrics.
-- Long-running queries are bounded by collector timeouts; client should expect seconds-long latency.
-
-#### GET `/api/cmts/{hostname}/modemlistdb`
-- Returns the latest cached modem inventory from SQLite via `CMTSModemListfromDBHandler`.
-- Useful for UI views that do not need to hit the CMTS directly.
+Endpoints:
+- `GET /api/cmts/cmtslist` – list CMTS hostnames from config.
+- `GET /api/cmts/modem-tree` – hierarchical view of modems grouped by CMTS and mac-domain.
+  - Optional query params to narrow scope:
+    - `cmts`: hostname (e.g. `cmts1.example.com`)
+    - `domain`: mac-domain interface name (ifName) for the above CMTS (e.g. `Md1:0/0.0`)
+  - Examples:
+    - Full tree (all CMTS): `GET /api/cmts/modem-tree`
+    - Specific CMTS: `GET /api/cmts/modem-tree?cmts=cmts1.example.com`
+    - Specific domain: `GET /api/cmts/modem-tree?cmts=cmts1.example.com&domain=Md1:0/0.0`
+- `GET /api/cmts/{hostname}/status` – `CMTSStatusResponse` with uptime and modem registration counts.
+- `GET /api/cmts/{hostname}/macdomainlist` – mac-domain interfaces on a CMTS with modem counts.
 
 ## Using the API
 

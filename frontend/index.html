@@ -4,16 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DOCSIS Toolkit</title>
-    <link rel="icon" type="image/x-icon" href="DOCSIS-192px-8col.png">
-    <link rel="stylesheet" href="css/bootstrap.min.css">
-    <link rel="stylesheet" href="css/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="css/custom.css">
+    <link rel="icon" type="image/x-icon" href="{{ asset "/DOCSIS-192px-8col.png" }}">
+    <link rel="stylesheet" href="{{ asset "/css/bootstrap.min.css" }}">
+    <link rel="stylesheet" href="{{ asset "/css/bootstrap-icons.min.css" }}">
+    <link rel="stylesheet" href="{{ asset "/css/custom.css" }}">
 </head>
 <body>
     <!-- Navigation Bar -->
     <nav class="navbar navbar-expand-lg navbar-light bg-light">
         <a class="navbar-brand" href="#">
-            <img src="DOCSIS-192px-8col.png" alt="DOCSIS Toolkit Logo">
+            <img src="{{ asset "/DOCSIS-192px-8col.png" }}" alt="DOCSIS Toolkit Logo">
             DOCSIS Toolkit
         </a>
         <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas" data-bs-target="#navbarMenu" aria-controls="navbarMenu" aria-label="Toggle navigation">
@@ -61,15 +61,32 @@
     </div>
 
     <!-- Core Shared Scripts -->
-    <script src="/js/core/dom.js"></script>
-    <script src="/js/core/api.js"></script>
-    <script src="/js/core/modem.js"></script>
-    <script src="/js/core/charts.js"></script>
+    <script src="{{ asset "/js/core/dom.js" }}"></script>
+    <script src="{{ asset "/js/core/api.js" }}"></script>
+    <script src="{{ asset "/js/core/modem.js" }}"></script>
+    <script src="{{ asset "/js/core/charts.js" }}"></script>
+
+    <!-- Inline asset manifest to avoid extra RTTs on dynamic page script loads -->
+    <script>
+      // Generated server-side via template helper; maps plain paths to hashed, immutable URLs
+      window.ASSETS = {
+        "/js/modemStatus.js": "{{ asset "/js/modemStatus.js" }}",
+        "/js/modemDsSpectrum.js": "{{ asset "/js/modemDsSpectrum.js" }}",
+        "/js/modemOfdmaPreEq.js": "{{ asset "/js/modemOfdmaPreEq.js" }}",
+        "/js/modemAtdmaPreEq.js": "{{ asset "/js/modemAtdmaPreEq.js" }}",
+        "/js/modemUsPreEq.js": "{{ asset "/js/modemUsPreEq.js" }}",
+        "/js/modemOfdmConstellation.js": "{{ asset "/js/modemOfdmConstellation.js" }}",
+        "/js/modemOfdmMer.js": "{{ asset "/js/modemOfdmMer.js" }}",
+        "/js/modemRfChannel.js": "{{ asset "/js/modemRfChannel.js" }}",
+        "/js/modemFirmware.js": "{{ asset "/js/modemFirmware.js" }}",
+        "/js/cmtsModemTree.js": "{{ asset "/js/cmtsModemTree.js" }}"
+      };
+    </script>
 
     <!-- App Core Script -->
-    <script src="/js/main.js"></script>
-    <script src="/js/bootstrap.bundle.min.js"></script>
-    <script src="/js/chart.js" defer></script>
-    <script src="/js/chartjs-plugin-annotation.min.js" defer></script>
+    <script src="{{ asset "/js/main.js" }}"></script>
+    <script src="{{ asset "/js/bootstrap.bundle.min.js" }}"></script>
+    <script src="{{ asset "/js/chart.js" }}" defer></script>
+    <script src="{{ asset "/js/chartjs-plugin-annotation.min.js" }}" defer></script>
 </body>
 </html>

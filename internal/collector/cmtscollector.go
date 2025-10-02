@@ -559,3 +559,16 @@ func CleanupStaleIfEntries(ctx context.Context) error {
 	}
 	return nil
 }
+
+// CleanupOrphanedModemSysDescr removes sysDescr entries without corresponding modems.
+func CleanupOrphanedModemSysDescr(ctx context.Context) error {
+	dbExt := db.GetDBExt()
+	deleted, err := dbExt.DeleteOrphanedModemSysDescr(ctx)
+	if err != nil {
+		return fmt.Errorf("error cleaning up orphaned modem sysdescr: %w", err)
+	}
+	if deleted > 0 {
+		cmtsCollectorCleanupDeleted.WithLabelValues("sysdescr").Add(float64(deleted))
+	}
+	return nil
+}

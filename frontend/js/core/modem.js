@@ -166,10 +166,8 @@
     } = opts;
 
     function normalizeModemId(value) {
-      const raw = String(value || '').trim();
-      const hex = raw.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
-      if (hex.length === 12) return hex.match(/.{1,2}/g).join(':');
-      return raw;
+      // Do not alter input; backend accepts multiple formats
+      return String(value || '').trim();
     }
 
     return function onSubmit(event) {
@@ -181,10 +179,8 @@
       const input = document.getElementById(inputId);
       let modemId = input ? input.value.trim() : '';
       const normalized = normalizeModemId(modemId);
-      if (input && normalized !== modemId) {
-        input.value = normalized;
-        modemId = normalized;
-      }
+      // No input mutation to avoid triggering additional reloads
+      modemId = normalized;
       if (!modemId) {
         window.alert(alertMessage);
         return;

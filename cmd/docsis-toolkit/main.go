@@ -2,11 +2,16 @@ package main
 
 import (
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
+	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -93,8 +98,64 @@ func main() {
 
 	// Check if the frontend should be served
 	if config.Config.DocsisToolkit.ServeFrontend {
-		fs := http.FileServer(http.Dir(*frontendPath))
-		mux.Handle("/", gzipMiddleware(fs))
+		// Prepare asset hashing and index template
+		// compute SHA256 (first 12 hex) of a file under root
+		assetHash := func(root, p string) string {
+			// normalise path and strip leading slash
+			rel := strings.TrimPrefix(p, "/")
+			full := filepath.Join(root, rel)
+			f, err := os.Open(full)
+			if err != nil {
+				return "0"
+			}
+			defer f.Close()
+			h := sha256.New()
+			if _, err := io.Copy(h, f); err != nil {
+				return "0"
+			}
+			sum := hex.EncodeToString(h.Sum(nil))
+			if len(sum) > 12 {
+				return sum[:12]
+			}
+			return sum
+		}
+		root := *frontendPath
+		tpl := template.Must(template.New("index.html").Funcs(template.FuncMap{
+			"asset": func(p string) string {
+				v := assetHash(root, p)
+				// hashed, immutable URL mapped by /static handler
+				return "/static/" + v + p
+			},
+		}).ParseFiles(filepath.Join(*frontendPath, "index.html")))
+
+		// Serve index.html as a template with hashed asset URLs
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if err := tpl.Execute(w, nil); err != nil {
+				http.Error(w, "template error", http.StatusInternalServerError)
+			}
+		})
+
+		// Serve immutable hashed assets by stripping the hash prefix
+		fs := http.FileServer(http.Dir(root))
+		mux.Handle("/static/{ver}/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// immutable, long cache
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			// rebuild a dynamic strip prefix using the captured version segment
+			prefix := "/static/" + r.PathValue("ver") + "/"
+			http.StripPrefix(prefix, fs).ServeHTTP(w, r)
+		}))
+		// Helper endpoint to resolve dynamic assets to hashed URLs via redirect
+		mux.HandleFunc("/asset/{path...}", func(w http.ResponseWriter, r *http.Request) {
+			p := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
+			v := assetHash(root, p)
+			// Redirect to immutable hashed URL
+			target := "/static/" + v + p
+			// discourage caching the redirect itself
+			w.Header().Set("Cache-Control", "no-cache")
+			http.Redirect(w, r, target, http.StatusFound)
+		})
 	}
 
 	// Initialize TFTP server if using "internal" method
@@ -107,10 +168,9 @@ func main() {
 	}
 	// Expose Prometheus metrics at /metrics
 	mux.Handle("/metrics", promhttp.Handler())
-	// Handle API requests with metrics instrumentation
+	// Handle API requests with metrics instrumentation (method-specific to avoid mux conflicts)
 	mux.Handle("/api/modem/", api.InstrumentHandler("modem", gzipMiddleware(http.HandlerFunc(api.ModemRouter))))
-	mux.Handle("/api/cmts/", api.InstrumentHandler("cmts", gzipMiddleware(http.HandlerFunc(api.CMTSRouter))))
-
+	mux.Handle("/api/cmts/", api.InstrumentHandler("cmts", gzipMiddleware(http.StripPrefix("/api/cmts", api.CMTSRouter()))))
 	if !config.Config.DocsisToolkit.ServeFrontend {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)

@@ -53,3 +53,14 @@ CREATE TABLE IF NOT EXISTS cmts_us_ds_md_mapping (
     last_updated INTEGER NOT NULL,
     PRIMARY KEY (cmts_hostname, us_ifIndex, ds_ifIndex, md_ifIndex)
 );
+
+-- Table for storing modem sysDescr-derived fields (persisted metadata)
+CREATE TABLE IF NOT EXISTS modem_sysdescr (
+    cm_mac CHARACTER(12) PRIMARY KEY,
+    sysdescr TEXT,
+    vendor TEXT,
+    model TEXT,
+    hw_rev TEXT,
+    sw_rev TEXT,
+    last_updated INTEGER NOT NULL
+);

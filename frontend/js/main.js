@@ -301,7 +301,13 @@ const PAGE_CONFIG = {
         render: () => `
         <div class="d-flex flex-wrap align-items-center justify-content-between mb-2">
             <h1 class="mb-2">CMTS Modem Tree</h1>
-            <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="refreshCmtsModemTree">Refresh</button>
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="form-check form-switch d-inline-flex align-items-center" id="cmtsTreeLiveWrap">
+                    <input class="form-check-input" type="checkbox" id="cmts-tree-live-toggle">
+                    <label class="form-check-label ms-1" for="cmts-tree-live-toggle">Live status</label>
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="refreshCmtsModemTree">Refresh</button>
+            </div>
         </div>
         <div id="cmtsModemTreeNotice" class="mb-2"></div>
         <div class="table-responsive" id="cmtsModemTreeContainer"></div>
@@ -312,6 +318,15 @@ const PAGE_CONFIG = {
                     containerId: "cmtsModemTreeContainer",
                     noticeId: "cmtsModemTreeNotice",
                     refreshButtonId: "refreshCmtsModemTree",
+                });
+            }
+            // Live toggle: forward to module
+            const toggle = document.getElementById('cmts-tree-live-toggle');
+            if (toggle) {
+                toggle.addEventListener('change', () => {
+                    if (window.cmtsModemTree && typeof window.cmtsModemTree.setLiveMode === 'function') {
+                        window.cmtsModemTree.setLiveMode(toggle.checked);
+                    }
                 });
             }
         },
@@ -496,18 +511,11 @@ function attachPageHandlers(config) {
             window.dom.copyToClipboard(url);
         });
     }
-    // Normalize + persist modem ID on blur and autofocus the input when present
+    // Autofocus the input when present (no normalization to avoid extra reloads)
     const inputId = config.inputId || 'modemId';
     const input = document.getElementById(inputId);
     if (input) {
         setTimeout(() => { try { input.focus(); } catch (_) {} }, 0);
-        input.addEventListener('blur', () => {
-            const raw = input.value || '';
-            const hex = raw.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
-            const normalized = hex.length === 12 ? hex.match(/.{1,2}/g).join(':') : raw.trim();
-            if (normalized !== raw) input.value = normalized;
-            if (normalized) updateUrlWithModemID(normalized);
-        });
     }
     if (typeof config.afterScript === "function") {
         config.afterScript();
@@ -530,9 +538,29 @@ function navigateToPage(page) {
 }
 
 // Helper function to load a script dynamically
+function assetUrl(url) {
+    // Map plain app-relative paths to server-resolved hashed assets
+    try {
+        // Prefer server-injected manifest to avoid an extra redirect
+        if (window.ASSETS && Object.prototype.hasOwnProperty.call(window.ASSETS, url)) {
+            return window.ASSETS[url] || url;
+        }
+        const u = new URL(url, window.location.origin);
+        // Only rewrite absolute app paths
+        if (u.origin === window.location.origin && u.pathname.startsWith('/')) {
+            return `/asset${u.pathname}`;
+        }
+        return url;
+    } catch (_) {
+        // Fallback for relative paths
+        if (url.startsWith('/')) return `/asset${url}`;
+        return url;
+    }
+}
+
 function loadScript(url, callback) {
     const script = document.createElement("script");
-    script.src = url;
+    script.src = assetUrl(url);
     script.onload = callback;
     document.body.appendChild(script);
 }

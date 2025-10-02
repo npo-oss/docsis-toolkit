@@ -268,30 +268,7 @@ func FetchModemStatus(snmpClient *gosnmp.GoSNMP, modemID string) (ModemStatus, e
 	}
 
 	// Extract extra details from SysDescr.
-	if idx1 := strings.Index(status.SysDescr, "<<"); idx1 != -1 {
-		if idx2 := strings.Index(status.SysDescr, ">>"); idx2 != -1 && idx2 > idx1 {
-			details := status.SysDescr[idx1+2 : idx2]
-			parts := strings.Split(details, ";")
-			for _, part := range parts {
-				part = strings.TrimSpace(part)
-				kv := strings.SplitN(part, ":", 2)
-				if len(kv) == 2 {
-					key := strings.TrimSpace(kv[0])
-					value := strings.TrimSpace(kv[1])
-					switch key {
-					case "HW_REV":
-						status.HWRev = value
-					case "VENDOR":
-						status.Vendor = value
-					case "SW_REV":
-						status.SWRev = value
-					case "MODEL":
-						status.Model = value
-					}
-				}
-			}
-		}
-	}
+	status.HWRev, status.Vendor, status.SWRev, status.Model = parseSysDescrDetails(status.SysDescr)
 
 	config.LogDebug("Getting and Mapping of SNMP values took: %v", time.Since(startTime))
 	return status, nil
@@ -306,4 +283,62 @@ func parseMAC(value interface{}) string {
 		return strings.Join(macParts, ":")
 	}
 	return ""
+}
+
+// parseSysDescrDetails extracts HWRev, Vendor, SWRev, Model from a sysDescr string.
+func parseSysDescrDetails(sysDescr string) (hw, vendor, sw, model string) {
+	if idx1 := strings.Index(sysDescr, "<<"); idx1 != -1 {
+		if idx2 := strings.Index(sysDescr, ">>"); idx2 != -1 && idx2 > idx1 {
+			details := sysDescr[idx1+2 : idx2]
+			parts := strings.Split(details, ";")
+			for _, part := range parts {
+				part = strings.TrimSpace(part)
+				kv := strings.SplitN(part, ":", 2)
+				if len(kv) == 2 {
+					key := strings.TrimSpace(kv[0])
+					value := strings.TrimSpace(kv[1])
+					switch key {
+					case "HW_REV":
+						hw = value
+					case "VENDOR":
+						vendor = value
+					case "SW_REV":
+						sw = value
+					case "MODEL":
+						model = value
+					}
+				}
+			}
+		}
+	}
+	return
+}
+
+// ModemSysDescr contains only sysDescr-derived fields used by the modem collector.
+type ModemSysDescr struct {
+	SysDescr string
+	HWRev    string
+	Vendor   string
+	SWRev    string
+	Model    string
+}
+
+// FetchModemSysDescr performs a slim SNMP get (sysDescr only) and parses values.
+// Same calling pattern as FetchModemStatus: pass prepared snmpClient and modemID (IP).
+func FetchModemSysDescr(snmpClient *gosnmp.GoSNMP, modemID string) (ModemSysDescr, error) {
+	var out ModemSysDescr
+	// Only sysDescr.0
+	result, err := snmpClient.Get([]string{mib.SysDescr})
+	if err != nil || len(result.Variables) == 0 {
+		return out, fmt.Errorf("failed to retrieve sysDescr via SNMP")
+	}
+	for _, variable := range result.Variables {
+		if strings.HasPrefix(variable.Name, mib.SysDescr) {
+			if b, ok := variable.Value.([]byte); ok {
+				out.SysDescr = string(b)
+			}
+		}
+	}
+	out.HWRev, out.Vendor, out.SWRev, out.Model = parseSysDescrDetails(out.SysDescr)
+	return out, nil
 }

@@ -116,8 +116,87 @@ LEFT JOIN cmts_if_table it
     AND cm.cmts_md_if_index = it.ifIndex
 ORDER BY cm.cmts_hostname, cm.cmts_md_if_index, cm.cm_mac;
 
+-- name: GetCmtsModemTreeByCMTS :many
+SELECT
+    cm.cmts_hostname,
+    cm.cmts_md_if_index,
+    cm.cm_mac,
+    it.ifName,
+    it.ifAlias
+FROM cmts_modems cm
+LEFT JOIN cmts_if_table it
+    ON cm.cmts_hostname = it.cmts_hostname
+    AND cm.cmts_md_if_index = it.ifIndex
+WHERE cm.cmts_hostname = ?
+ORDER BY cm.cmts_hostname, cm.cmts_md_if_index, cm.cm_mac;
+
+-- name: GetMacDomainsByCMTS :many
+SELECT
+    it.ifIndex,
+    it.ifName,
+    it.ifAlias,
+    COUNT(cm.cm_mac) AS modem_count
+FROM cmts_if_table it
+JOIN cmts_modems cm
+    ON cm.cmts_hostname = it.cmts_hostname
+    AND cm.cmts_md_if_index = it.ifIndex
+WHERE it.cmts_hostname = ?
+GROUP BY it.ifIndex, it.ifName, it.ifAlias
+ORDER BY it.ifName;
+
+-- name: GetModemsByCMTSAndMdName :many
+SELECT
+    cm.cmts_cm_id,
+    cm.cm_mac,
+    cm.cm_ip,
+    cm.cmts_md_if_index,
+    it.ifName AS "cmts_md_if_name"
+FROM cmts_modems cm
+JOIN cmts_if_table it
+  ON cm.cmts_hostname = it.cmts_hostname
+  AND cm.cmts_md_if_index = it.ifIndex
+WHERE cm.cmts_hostname = ? AND it.ifName = ?
+ORDER BY cm.cm_mac;
+-- Aggregated domain summary across all CMTS
+-- name: GetCmtsDomainSummaryAll :many
+SELECT
+    cm.cmts_hostname,
+    it.ifIndex,
+    it.ifName,
+    it.ifAlias,
+    COUNT(cm.cm_mac) AS modem_count
+FROM cmts_modems cm
+JOIN cmts_if_table it
+  ON cm.cmts_hostname = it.cmts_hostname
+  AND cm.cmts_md_if_index = it.ifIndex
+GROUP BY cm.cmts_hostname, it.ifIndex, it.ifName, it.ifAlias
+ORDER BY cm.cmts_hostname, it.ifName, it.ifIndex;
+
 -- name: DeleteStaleIfEntries :exec
 DELETE FROM cmts_if_table WHERE last_updated < ?;
 
 -- name: DeleteStaleModems :exec
 DELETE FROM cmts_modems WHERE last_updated < ?;
+
+-- name: DeleteOrphanedModemSysDescr :exec
+DELETE FROM modem_sysdescr
+WHERE cm_mac NOT IN (SELECT cm_mac FROM cmts_modems);
+
+-- name: InsertOrUpdateModemSysDescr :exec
+INSERT INTO modem_sysdescr (cm_mac, sysdescr, vendor, model, hw_rev, sw_rev, last_updated)
+VALUES (?, ?, ?, ?, ?, ?, strftime('%s','now'))
+ON CONFLICT(cm_mac) DO UPDATE SET
+  sysdescr = excluded.sysdescr,
+  vendor = excluded.vendor,
+  model = excluded.model,
+  hw_rev = excluded.hw_rev,
+  sw_rev = excluded.sw_rev,
+  last_updated = strftime('%s','now');
+
+-- name: GetAllModemsMacAndIP :many
+SELECT cm_mac, cm_ip FROM cmts_modems;
+
+-- name: GetModemSysDescrByMacs :many
+SELECT cm_mac, vendor, model, hw_rev, sw_rev
+FROM modem_sysdescr
+WHERE cm_mac IN (sqlc.slice('macs'));
