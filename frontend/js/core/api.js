@@ -61,6 +61,16 @@
   // Modem endpoints
   api.getStatus = (id) => request(`/api/modem/${encodeURIComponent(id)}/status`);
   api.getSpectrum = (id) => request(`/api/modem/${encodeURIComponent(id)}/spectrum`);
+  api.getSpectrumWithParams = (id, paramsObj = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj || {}).forEach(([k, v]) => {
+      if (v === undefined || v === null || v === '') return;
+      params.set(k, String(v));
+    });
+    const qs = params.toString();
+    const url = qs ? `/api/modem/${encodeURIComponent(id)}/spectrum?${qs}` : `/api/modem/${encodeURIComponent(id)}/spectrum`;
+    return request(url, { method: 'GET' });
+  };
   api.getOfdmaPreEq = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmapreeq`);
   api.getAtdmaPreEq = (id) => request(`/api/modem/${encodeURIComponent(id)}/atdmapreeq`);
   api.getOfdmConst = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmconst`);
@@ -83,6 +93,34 @@
     params.set('cmts', hostname);
     params.set('domain', domain);
     return request(`/api/cmts/modem-tree?${params.toString()}`, { method: 'GET' });
+  };
+
+  // Generic bulk helper: POST body is an array of subpaths (e.g., "/{id}/spectrum?...")
+  // Options: { timeoutSec }
+  api.bulk = (paths, opts = {}) => {
+    const timeoutSec = Number(opts.timeoutSec || 45);
+    return request(`/api/modem/bulk?timeout=${timeoutSec}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Array.isArray(paths) ? paths : []),
+    });
+  };
+
+  // Bulk spectrum by modem IDs. Body is { modems: string[], force_tftp?: bool, setup?: {...}, timeout_ms?, concurrency? }
+  // opts: { timeoutSec, forceTFTP, concurrency }
+  api.bulkSpectrum = (modems, setup = {}, opts = {}) => {
+    const timeoutSec = Number(opts.timeoutSec || 45);
+    const body = {
+      modems: Array.isArray(modems) ? modems : [],
+      force_tftp: !!opts.forceTFTP,
+      setup,
+    };
+    if (opts.concurrency) body.concurrency = Number(opts.concurrency);
+    return request(`/api/modem/bulk/spectrum?timeout=${timeoutSec}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
   };
 
   window.api = api;

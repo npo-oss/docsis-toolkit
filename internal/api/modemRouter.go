@@ -1,14 +1,18 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -188,6 +192,43 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Bulk spectrum endpoint: POST /api/modem/bulk/spectrum
+	if pathParts[3] == "bulk" && len(pathParts) > 4 && pathParts[4] == "spectrum" && r.Method == http.MethodPost {
+		// --- Read and parse the incoming JSON body ---
+		var bulkReq modem.BulkRequest
+		if err := json.NewDecoder(r.Body).Decode(&bulkReq); err != nil {
+			http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
+			return
+		}
+
+		// --- Resolve each modem ID to IP/FQDN ---
+		resolved := make([]string, 0, len(bulkReq.Modems))
+		//var unresolved []string
+
+		for _, id := range bulkReq.Modems {
+			ip, err := resolveModemAddress(id)
+			if err != nil {
+				// possibly keep track of modems we couldn't resolve so the handler can report them
+				//unresolved = append(unresolved, id)
+				continue
+			}
+			resolved = append(resolved, ip)
+		}
+		bulkReq.Modems = resolved
+
+		// --- Rebuild the JSON request body with resolved addresses ---
+		buf := new(bytes.Buffer)
+		if err := json.NewEncoder(buf).Encode(bulkReq); err != nil {
+			http.Error(w, fmt.Sprintf("failed to encode modified request: %v", err), http.StatusInternalServerError)
+			return
+		}
+		// Replace the original request body with the resolved one
+		r.Body = io.NopCloser(buf)
+
+		modem.ModemSpectrumBulkHandler(w, r)
+		return
+	}
+
 	modemID := pathParts[3]
 	function := ""
 	if len(pathParts) > 4 {
@@ -223,7 +264,17 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 		modem.ModemRfChannelHandler(w, r, resolvedIP)
 	case "spectrum":
 		tftpEnabled := queryParams["force_tftp"].(bool)
-		modem.ModemSpectrumHandler(w, r, resolvedIP, tftpEnabled)
+		// Build setup values from sanitized map
+		setup := modem.SpectrumSetup{
+			InactivityTimeout:           queryParams["inactivity_timeout"].(int),
+			FirstSegmentCenterFrequency: queryParams["first_segment_center_frequency_hz"].(uint32),
+			LastSegmentCenterFrequency:  queryParams["last_segment_center_frequency_hz"].(uint32),
+			SegmentFrequencySpan:        queryParams["segment_frequency_span_hz"].(uint32),
+			NumBinsPerSegment:           queryParams["num_bins_per_segment"].(uint32),
+			WindowFunction:              queryParams["window_function"].(int),
+			NumberOfAverages:            queryParams["number_of_averages"].(uint),
+		}
+		modem.ModemSpectrumHandler(w, r, resolvedIP, tftpEnabled, setup)
 	case "ofdmapreeq":
 		modem.ModemOfdmaPreEqHandler(w, r, resolvedIP)
 	case "atdmapreeq":
@@ -242,6 +293,16 @@ func parseAndSanitizeQueryParams(queryParams map[string][]string, function strin
 	sanitized := make(map[string]interface{})
 	// Setup defaults value is optional
 	sanitized["force_tftp"] = false
+	// Spectrum defaults
+	if function == "spectrum" {
+		sanitized["inactivity_timeout"] = 60
+		sanitized["first_segment_center_frequency_hz"] = uint32(112500000)
+		sanitized["last_segment_center_frequency_hz"] = uint32(1212500000)
+		sanitized["segment_frequency_span_hz"] = uint32(25000000)
+		sanitized["num_bins_per_segment"] = uint32(128)
+		sanitized["window_function"] = 1
+		sanitized["number_of_averages"] = uint(4)
+	}
 	// Sanitasation Logic
 	for key, values := range queryParams {
 		if len(values) == 0 {
@@ -251,12 +312,55 @@ func parseAndSanitizeQueryParams(queryParams map[string][]string, function strin
 		value := values[0] // Use the first value
 		switch function {
 		case "spectrum":
-			if key == "force_tftp" {
+			switch key {
+			case "force_tftp":
 				switch value {
 				case "true":
 					sanitized["force_tftp"] = true
 				default:
 					sanitized["force_tftp"] = false
+				}
+			case "inactivity_timeout":
+				if iv, err := strconv.Atoi(value); err == nil && iv > 0 {
+					sanitized["inactivity_timeout"] = iv
+				} else {
+					return nil, fmt.Errorf("invalid inactivity_timeout: %q", value)
+				}
+			case "first_segment_center_frequency_hz":
+				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
+					sanitized["first_segment_center_frequency_hz"] = uint32(v)
+				} else {
+					return nil, fmt.Errorf("invalid first_segment_center_frequency_hz: %q", value)
+				}
+			case "last_segment_center_frequency_hz":
+				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
+					sanitized["last_segment_center_frequency_hz"] = uint32(v)
+				} else {
+					return nil, fmt.Errorf("invalid last_segment_center_frequency_hz: %q", value)
+				}
+			case "segment_frequency_span_hz":
+				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
+					sanitized["segment_frequency_span_hz"] = uint32(v)
+				} else {
+					return nil, fmt.Errorf("invalid segment_frequency_span_hz: %q", value)
+				}
+			case "num_bins_per_segment":
+				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
+					sanitized["num_bins_per_segment"] = uint32(v)
+				} else {
+					return nil, fmt.Errorf("invalid num_bins_per_segment: %q", value)
+				}
+			case "window_function":
+				if iv, err := strconv.Atoi(value); err == nil && iv >= 0 {
+					sanitized["window_function"] = iv
+				} else {
+					return nil, fmt.Errorf("invalid window_function: %q", value)
+				}
+			case "number_of_averages":
+				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
+					sanitized["number_of_averages"] = uint(v)
+				} else {
+					return nil, fmt.Errorf("invalid number_of_averages: %q", value)
 				}
 			}
 		case "fwupdate":
@@ -279,6 +383,14 @@ func parseAndSanitizeQueryParams(queryParams map[string][]string, function strin
 			//}
 		default:
 			// Do nothing
+		}
+	}
+	if function == "spectrum" {
+		// Cross-field validation
+		first := sanitized["first_segment_center_frequency_hz"].(uint32)
+		last := sanitized["last_segment_center_frequency_hz"].(uint32)
+		if last < first {
+			return nil, fmt.Errorf("last_segment_center_frequency_hz must be >= first_segment_center_frequency_hz")
 		}
 	}
 	if function == "fwupdate" {

@@ -19,8 +19,17 @@ h2 { font-size: 1.2rem; margin: 0.6rem 0 0.6rem; }
 h5 { font-size: 1.05rem; margin: 0.4rem 0 0.4rem; }
 
 /* Reusable containers */
-.chart-container { height: 400px; }
-.chart-container > * { width: 100%; height: 100%; }
+.chart-container { height: 400px; margin-bottom: 6px; }
+/* Allow children to be full width, but only canvases should stretch to full height.
+   uPlot roots are divs; they manage their own height via JS options. */
+.chart-container > * { width: 100%; }
+.chart-container > canvas { width: 100%; height: 100%; }
+
+/* uPlot ranger grips for rolloff explorer */
+.u-select { pointer-events: all; cursor: grabbing; }
+.u-grip-l, .u-grip-r { position: absolute; width: 10px; height: 100%; cursor: ew-resize; }
+.u-grip-l { left: -5px; background: rgba(220, 53, 69, 0.35); }
+.u-grip-r { right: -5px; background: rgba(13, 110, 253, 0.35); }
 
 /* Controls inline grid helper: replaced by Bootstrap gap utilities (e.g., gap-2) */
 
@@ -165,3 +174,6 @@ h5 { font-size: 1.05rem; margin: 0.4rem 0 0.4rem; }
 .tree-refresh-btn:focus {
   outline: none;
 }
+
+/* uPlot inline legend spacing and visibility */
+.uplot-legend-inline { display: block; margin: 4px 0 6px; line-height: 1.25; }

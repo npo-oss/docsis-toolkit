@@ -51,192 +51,299 @@ type SpectrumAnalysisData struct {
 	BinAmplitudeData             []SpectrumData `json:"spectrum_data"`
 }
 
+// SpectrumSetup holds tunable parameters for a capture
+type SpectrumSetup struct {
+	InactivityTimeout           int    `json:"inactivity_timeout"`
+	FirstSegmentCenterFrequency uint32 `json:"first_segment_center_frequency_hz"`
+	LastSegmentCenterFrequency  uint32 `json:"last_segment_center_frequency_hz"`
+	SegmentFrequencySpan        uint32 `json:"segment_frequency_span_hz"`
+	NumBinsPerSegment           uint32 `json:"num_bins_per_segment"`
+	WindowFunction              int    `json:"window_function"`
+	NumberOfAverages            uint   `json:"number_of_averages"`
+}
+
+// BulkRequest is the JSON structure expected from the client
+type BulkRequest struct {
+	Modems    []string      `json:"modems"`
+	ForceTFTP bool          `json:"force_tftp"`
+	Setup     SpectrumSetup `json:"setup"`
+}
+
+// BulkResult is a single modem success entry
+type BulkResult struct {
+	ModemID              string                 `json:"modem_id"`
+	SpectrumAnalysisData []SpectrumAnalysisData `json:"spectrum_analysis_data"`
+}
+
+// BulkError describes a single modem failure
+type BulkError struct {
+	ModemID string `json:"modem_id"`
+	Error   string `json:"error"`
+}
+
+// BulkResponse is the final JSON returned to the client
+type BulkResponse struct {
+	Results []BulkResult `json:"results"`
+	Errors  []BulkError  `json:"errors"`
+}
+
 // ModemSpectrumHandler handles requests to retrieve DS Spectrum data
-func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string, forcetftp bool) {
+func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string, forcetftp bool, setup SpectrumSetup) {
 	logger := logging.Logger().With(slog.String("modem_id", modemID))
-	// Initialize SNMP client
+
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
 	if err != nil {
-		logger.Error("failed to connect to SNMP", slog.Any("err", err))
-		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
+		logger.Error("SNMP connect failed", slog.Any("err", err))
+		http.Error(w, fmt.Sprintf("SNMP connect failed: %v", err), http.StatusInternalServerError)
 		return
 	}
 	defer snmpClient.Conn.Close()
-	spectrumDisableConfig := []struct {
+
+	data, err := GetSpectrumData(snmpClient, modemID, forcetftp, setup)
+	if err != nil {
+		logger.Error("spectrum retrieval failed", slog.Any("err", err))
+		http.Error(w, fmt.Sprintf("Spectrum retrieval failed: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	resp := SpectrumResponse{
+		ModemID:              modemID,
+		SpectrumAnalysisData: []SpectrumAnalysisData{data},
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		http.Error(w, fmt.Sprintf("Failed to encode response: %v", err), http.StatusInternalServerError)
+	}
+}
+
+// ModemSpectrumBulkHandler handles POST /api/modem/bulk/spectrum requests.
+// It accepts JSON of the form:
+// { "modems": ["id1","id2",...], "force_tftp": false, "setup": {..}}
+func ModemSpectrumBulkHandler(w http.ResponseWriter, r *http.Request) {
+	logger := logging.Logger()
+	timeoutSec := 30
+	if t := r.URL.Query().Get("timeout"); t != "" {
+		if val, err := strconv.Atoi(t); err == nil && val > 0 {
+			timeoutSec = val
+		}
+	}
+	total := time.Duration(timeoutSec) * time.Second
+	// Safty margin
+	margin := 1 * time.Second
+	if total > margin {
+		total -= margin
+	}
+	if total < 1*time.Second {
+		total = 1 * time.Second
+	}
+	softTimeout := time.NewTimer(total)
+	defer softTimeout.Stop()
+
+	// --- Decode request body ---
+	var req BulkRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
+		return
+	}
+	if len(req.Modems) == 0 {
+		http.Error(w, "no modems provided", http.StatusBadRequest)
+		return
+	}
+
+	resultsCh := make(chan BulkResult, len(req.Modems))
+	errorsCh := make(chan BulkError, len(req.Modems))
+
+	for _, modemID := range req.Modems {
+		go func(id string) {
+			snmpClient, err := snmp.NewSNMPClient(id, &config.Config.Default)
+			if err != nil {
+				select {
+				case errorsCh <- BulkError{ModemID: id, Error: fmt.Sprintf("SNMP connect failed: %v", err)}:
+				default: // do not block if buffer is full
+				}
+				return
+			}
+			snmpClient.Retries = 1
+			snmpClient.Timeout = time.Duration(3) * time.Second
+			snmpClient.ExponentialTimeout = false
+			snmpClient.MaxRepetitions = 1
+			defer snmpClient.Conn.Close()
+
+			result, err := GetSpectrumData(snmpClient, id, req.ForceTFTP, req.Setup)
+			if err != nil {
+				select {
+				case errorsCh <- BulkError{ModemID: id, Error: err.Error()}:
+				default:
+				}
+				return
+			}
+			select {
+			case resultsCh <- BulkResult{
+				ModemID:              id,
+				SpectrumAnalysisData: []SpectrumAnalysisData{result},
+			}:
+			default:
+			}
+		}(modemID)
+	}
+
+	// Wait for all workers OR until the global context times out
+	var resp BulkResponse
+	expected := len(req.Modems)
+	collected := 0
+
+CollectLoop:
+	for {
+		select {
+		case r := <-resultsCh:
+			resp.Results = append(resp.Results, r)
+			collected++
+			if collected == expected {
+				break CollectLoop
+			}
+		case e := <-errorsCh:
+			resp.Errors = append(resp.Errors, e)
+			collected++
+			if collected == expected {
+				break CollectLoop
+			}
+		case <-softTimeout.C:
+			logger.Warn("bulk spectrum request soft-timeout reached (responding early)",
+				slog.Int("requested_modems", expected),
+				slog.Int("completed", len(resp.Results)),
+				slog.Int("errors", len(resp.Errors)),
+				slog.Int("pending", expected-collected))
+			break CollectLoop
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	// Optional: if some failed but some succeeded you might choose to return 206
+	if len(resp.Results) > 0 && len(resp.Errors) > 0 {
+		w.WriteHeader(http.StatusPartialContent) // 206
+	}
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		http.Error(w, fmt.Sprintf("failed to encode response: %v", err), http.StatusInternalServerError)
+		logger.Error("failed to encode bulk spectrum response", slog.Any("err", err))
+	}
+}
+
+// GetSpectrumData runs the SNMP/TFTP process and returns spectrum data
+func GetSpectrumData(snmpClient *gosnmp.GoSNMP, modemID string, forcetftp bool, setup SpectrumSetup) (SpectrumAnalysisData, error) {
+	logger := logging.Logger().With(slog.String("modem_id", modemID))
+
+	// Disable spectrum analysis first
+	disableCfg := []struct {
 		oid     string
 		value   interface{}
 		asnType gosnmp.Asn1BER
 	}{
 		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 2, gosnmp.Integer},
 	}
-	config.LogDebug("Disabling SA on %s", snmpClient.Target)
-	for _, cfg := range spectrumDisableConfig {
-		err = snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType)
-		if err != nil {
-			logger.Error("failed to disable spectrum", slog.String("oid", cfg.oid), slog.Any("err", err))
-			http.Error(w, fmt.Sprintf("Failed to set OID %s: %v", cfg.oid, err), http.StatusInternalServerError)
+	for _, cfg := range disableCfg {
+		if err := snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType); err != nil {
+			return SpectrumAnalysisData{}, fmt.Errorf("failed to disable spectrum (%s): %w", cfg.oid, err)
 		}
 	}
-	time.Sleep(1 * time.Second) //sleep after disabling SA
-	// Determine if TFTP is supported
-	// tftp for now disabled by default
+	time.Sleep(1 * time.Second)
 	tftpSupported := forcetftp
-	//tftpSupportResponse, err := snmpClient.Get([]string{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable})
-	//if err == nil && len(tftpSupportResponse.Variables) > 0 {
-	//	if _, ok := tftpSupportResponse.Variables[0].Value.(int); ok {
-	//		tftpSupported = true
-	//	}
-	//}
-	// Setup Values
-	const (
-		InactivityTimeout           = 60
-		FirstSegmentCenterFrequency = uint32(112500000)
-		LastSegmentCenterFrequency  = uint32(1212500000)
-		SegmentFrequencySpan        = uint32(25000000)
-		NumBinsPerSegment           = uint32(128)
-		WindowFunction              = 1
-		NumberOfAverages            = uint(4)
-	)
-	var spectrumAnalysisData SpectrumAnalysisData
 
-	switch {
-	case tftpSupported:
-		// TFTP Method
+	if tftpSupported {
 		logger.Info("retrieving spectrum via tftp")
-
-		// Generate file name and configure TFTP parameters
-		timestamp := time.Now().Format("060102_150405")
-		fileName := fmt.Sprintf("PNMSpecAn_%s_%s", modemID, timestamp)
-		encodedIP, err := encodeIPv4Address(config.Config.DocsisToolkit.TFTPServer)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Error encoding IP address: %v", err), http.StatusInternalServerError)
-			return
-		}
-
-		tftpConfig := []struct {
-			oid     string
-			value   interface{}
-			asnType gosnmp.Asn1BER
-		}{
-			{mib.DocsPnmBulkDestIpAddrType, 1, gosnmp.Integer},
-			{mib.DocsPnmBulkDestIpAddr, encodedIP, gosnmp.OctetString},
-			{mib.DocsPnmBulkDestPath, "", gosnmp.OctetString},
-			{mib.DocsPnmBulkUploadControl, 3, gosnmp.Integer},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdInactivityTimeout, InactivityTimeout, gosnmp.Integer},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFirstSegmentCenterFrequency, FirstSegmentCenterFrequency, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdLastSegmentCenterFrequency, LastSegmentCenterFrequency, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdSegmentFrequencySpan, SegmentFrequencySpan, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumBinsPerSegment, NumBinsPerSegment, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction, WindowFunction, gosnmp.Integer},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages, NumberOfAverages, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileName, fileName, gosnmp.OctetString},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 1, gosnmp.Integer},
-		}
-
-		for _, cfg := range tftpConfig {
-			err = snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Failed to set OID %s: %v", cfg.oid, err), http.StatusInternalServerError)
-				return
-			}
-		}
-		time.Sleep(2 * time.Second)
-
-		FileEnableConfig := []struct {
-			oid     string
-			value   interface{}
-			asnType gosnmp.Asn1BER
-		}{
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable, 1, gosnmp.Integer},
-		}
-		for _, cfg := range FileEnableConfig {
-			err = snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Failed to set OID %s: %v", cfg.oid, err), http.StatusInternalServerError)
-				return
-			}
-		}
-
-		// Fetch the TFTP file
-		byteData, err := tftp.FetchPNMFile(fileName)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to fetch spectrum file: %v", err), http.StatusInternalServerError)
-			return
-		}
-
-		// Parse the TFTP file
-		spectrumAnalysisData, err = ParseSpectrumAnalysisFile(byteData)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to parse spectrum analysis file: %v", err), http.StatusInternalServerError)
-			return
-		}
-
-	default:
-		// SNMP Method
-		logger.Info("tftp not supported; falling back to snmp")
-		// Setup Values
-		snmpConfig := []struct {
-			oid     string
-			value   interface{}
-			asnType gosnmp.Asn1BER
-		}{
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdInactivityTimeout, InactivityTimeout, gosnmp.Integer},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFirstSegmentCenterFrequency, FirstSegmentCenterFrequency, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdLastSegmentCenterFrequency, LastSegmentCenterFrequency, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdSegmentFrequencySpan, SegmentFrequencySpan, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumBinsPerSegment, NumBinsPerSegment, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction, WindowFunction, gosnmp.Integer},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages, NumberOfAverages, gosnmp.Gauge32},
-			{mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 1, gosnmp.Integer},
-		}
-
-		for _, cfg := range snmpConfig {
-			err = snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType)
-			if err != nil {
-				http.Error(w, fmt.Sprintf("Failed to set OID %s: %v", cfg.oid, err), http.StatusInternalServerError)
-				return
-			}
-		}
-		time.Sleep(2 * time.Second)
-		// Perform SNMP walk to retrieve spectrum data
-		walkResults, err := snmp.SNMPWalk(snmpClient, mib.DocsIf3CmSpectrumAnalysisMeasTable)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to retrieve spectrum data via SNMP: %v", err), http.StatusInternalServerError)
-			return
-		}
-
-		// Process and parse walk results
-		var formattedResultsStringSlice []string
-		formattedResultsStringSlice = append(formattedResultsStringSlice, FormatWalkResults(walkResults)...)
-		formattedResultsString := strings.Join(formattedResultsStringSlice, " ")
-
-		spectrumData, err := ParseSpectrumData(formattedResultsString)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to parse spectrum data: %v", err), http.StatusInternalServerError)
-			return
-		}
-
-		// Construct SpectrumAnalysisData with BinAmplitudeData
-		spectrumAnalysisData = SpectrumAnalysisData{
-			FirstSegmentCenterFrequency: FirstSegmentCenterFrequency,
-			LastSegmentCenterFrequency:  LastSegmentCenterFrequency,
-			SegmentFrequencySpan:        SegmentFrequencySpan,
-			NumBinsPerSegment:           uint16(NumBinsPerSegment),
-			WindowFunction:              WindowFunction,
-			BinAmplitudeData:            spectrumData,
-		}
+		return getSpectrumViaTFTP(snmpClient, modemID, setup)
 	}
 
-	// Prepare response
-	response := SpectrumResponse{
-		ModemID:              modemID,
-		SpectrumAnalysisData: []SpectrumAnalysisData{spectrumAnalysisData},
+	logger.Info("tftp not supported; falling back to SNMP walk")
+	return getSpectrumViaSNMP(snmpClient, setup)
+}
+
+func getSpectrumViaTFTP(snmpClient *gosnmp.GoSNMP, modemID string, setup SpectrumSetup) (SpectrumAnalysisData, error) {
+	timestamp := time.Now().Format("060102_150405")
+	fileName := fmt.Sprintf("PNMSpecAn_%s_%s", modemID, timestamp)
+	encodedIP, err := encodeIPv4Address(config.Config.DocsisToolkit.TFTPServer)
+	if err != nil {
+		return SpectrumAnalysisData{}, fmt.Errorf("error encoding IP: %w", err)
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		http.Error(w, fmt.Sprintf("Failed to send response: %v", err), http.StatusInternalServerError)
+	tftpCfg := []struct {
+		oid     string
+		value   interface{}
+		asnType gosnmp.Asn1BER
+	}{
+		{mib.DocsPnmBulkDestIpAddrType, 1, gosnmp.Integer},
+		{mib.DocsPnmBulkDestIpAddr, encodedIP, gosnmp.OctetString},
+		{mib.DocsPnmBulkDestPath, "", gosnmp.OctetString},
+		{mib.DocsPnmBulkUploadControl, 3, gosnmp.Integer},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdInactivityTimeout, setup.InactivityTimeout, gosnmp.Integer},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFirstSegmentCenterFrequency, setup.FirstSegmentCenterFrequency, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdLastSegmentCenterFrequency, setup.LastSegmentCenterFrequency, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdSegmentFrequencySpan, setup.SegmentFrequencySpan, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumBinsPerSegment, setup.NumBinsPerSegment, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction, setup.WindowFunction, gosnmp.Integer},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages, setup.NumberOfAverages, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileName, fileName, gosnmp.OctetString},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 1, gosnmp.Integer},
 	}
+	for _, cfg := range tftpCfg {
+		if err := snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType); err != nil {
+			return SpectrumAnalysisData{}, fmt.Errorf("tftp config failed (%s): %w", cfg.oid, err)
+		}
+	}
+	time.Sleep(2 * time.Second)
+
+	if err := snmp.SNMPSet(snmpClient, mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable, 1, gosnmp.Integer); err != nil {
+		return SpectrumAnalysisData{}, fmt.Errorf("failed to enable file export: %w", err)
+	}
+
+	data, err := tftp.FetchPNMFile(fileName)
+	if err != nil {
+		return SpectrumAnalysisData{}, fmt.Errorf("failed to fetch TFTP file: %w", err)
+	}
+
+	return ParseSpectrumAnalysisFile(data)
+}
+
+func getSpectrumViaSNMP(snmpClient *gosnmp.GoSNMP, setup SpectrumSetup) (SpectrumAnalysisData, error) {
+	snmpCfg := []struct {
+		oid     string
+		value   interface{}
+		asnType gosnmp.Asn1BER
+	}{
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdInactivityTimeout, setup.InactivityTimeout, gosnmp.Integer},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdFirstSegmentCenterFrequency, setup.FirstSegmentCenterFrequency, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdLastSegmentCenterFrequency, setup.LastSegmentCenterFrequency, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdSegmentFrequencySpan, setup.SegmentFrequencySpan, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumBinsPerSegment, setup.NumBinsPerSegment, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdWindowFunction, setup.WindowFunction, gosnmp.Integer},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdNumberOfAverages, setup.NumberOfAverages, gosnmp.Gauge32},
+		{mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 1, gosnmp.Integer},
+	}
+	for _, cfg := range snmpCfg {
+		if err := snmp.SNMPSet(snmpClient, cfg.oid, cfg.value, cfg.asnType); err != nil {
+			return SpectrumAnalysisData{}, fmt.Errorf("snmp config failed (%s): %w", cfg.oid, err)
+		}
+	}
+	time.Sleep(2 * time.Second)
+
+	results, err := snmp.SNMPWalk(snmpClient, mib.DocsIf3CmSpectrumAnalysisMeasTable)
+	if err != nil {
+		return SpectrumAnalysisData{}, fmt.Errorf("failed SNMP walk: %w", err)
+	}
+
+	formatted := FormatWalkResults(results)
+	data, err := ParseSpectrumData(strings.Join(formatted, " "))
+	if err != nil {
+		return SpectrumAnalysisData{}, fmt.Errorf("parse error: %w", err)
+	}
+
+	return SpectrumAnalysisData{
+		FirstSegmentCenterFrequency: setup.FirstSegmentCenterFrequency,
+		LastSegmentCenterFrequency:  setup.LastSegmentCenterFrequency,
+		SegmentFrequencySpan:        setup.SegmentFrequencySpan,
+		NumBinsPerSegment:           uint16(setup.NumBinsPerSegment),
+		WindowFunction:              uint16(setup.WindowFunction),
+		BinAmplitudeData:            data,
+	}, nil
 }
 
 func FormatWalkResults(walkResults []gosnmp.SnmpPDU) []string {
@@ -280,7 +387,6 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 		s2 = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.3."
 	)
 
-	// Helper functions
 	parseHexToDec := func(hexStr string) int64 {
 		val, err := strconv.ParseInt(hexStr, 16, 32)
 		if err != nil {
@@ -289,7 +395,6 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 		}
 		return val
 	}
-
 	parseAmplitude := func(word1, word2 string) int {
 		amplitude, _ := strconv.ParseInt(word1, 16, 32)
 		amplitude = (amplitude << 8) + parseHexToDec(word2)
@@ -307,23 +412,20 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 		}
 		return vec
 	}
-
 	convertAmplitudes := func(amplitudeVec []int) []float64 {
-		var amplitudeVecdBmV []float64
-		for _, amplitude := range amplitudeVec {
-			amplitudeVecdBmV = append(amplitudeVecdBmV, float64(amplitude)/100)
+		var out []float64
+		for _, a := range amplitudeVec {
+			out = append(out, float64(a)/100)
 		}
-		return amplitudeVecdBmV
+		return out
 	}
-
 	buildFrequencyVector := func(centerFreq []int, segmentSize int) []float64 {
 		span := float64(centerFreq[1] - centerFreq[0])
 		var freqVec []float64
-
 		for _, freq := range centerFreq {
-			startFreq := float64(freq) - span/2
-			endFreq := float64(freq) + span/2
-			freqVec = append(freqVec, linspace(startFreq, endFreq, segmentSize)...)
+			start := float64(freq) - span/2
+			end := float64(freq) + span/2
+			freqVec = append(freqVec, linspace(start, end, segmentSize)...)
 		}
 
 		// Convert to MHz
@@ -341,18 +443,15 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 	for i := 0; i < len(res); i++ {
 		word := res[i]
 		if strings.HasPrefix(word, s1) {
-			// Parse center frequency
-			centerFreqInt, _ := strconv.Atoi(word[len(s1):])
-			centerFreq = append(centerFreq, centerFreqInt)
+			cf, _ := strconv.Atoi(word[len(s1):])
+			centerFreq = append(centerFreq, cf)
 			segmentStart = i + 22
 		} else if strings.HasPrefix(word, s2) {
-			// Determine segment size
 			segmentSize = (i - segmentStart) / 2
 			break
 		} else if i > segmentStart {
-			// Parse amplitude data
-			amplitude := parseAmplitude(word, res[i+1])
-			amplitudeVec = append(amplitudeVec, amplitude)
+			amp := parseAmplitude(word, res[i+1])
+			amplitudeVec = append(amplitudeVec, amp)
 			i++
 		}
 	}
@@ -361,20 +460,19 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 		return nil, fmt.Errorf("insufficient data for frequency span calculation")
 	}
 
-	// Build frequency and amplitude vectors
 	freqVec := buildFrequencyVector(centerFreq, segmentSize)
-	amplitudeVecdBmV := convertAmplitudes(amplitudeVec)
+	ampVec := convertAmplitudes(amplitudeVec)
 
-	// Construct SpectrumData slice
-	var spectrumData []SpectrumData
+	var out []SpectrumData
 	for i := 0; i < len(freqVec); i++ {
-		spectrumData = append(spectrumData, SpectrumData{
+		out = append(out, SpectrumData{
 			FrequencyMHz:  freqVec[i],
-			AmplitudeDBmV: amplitudeVecdBmV[i],
+			AmplitudeDBmV: ampVec[i],
 		})
 	}
-	return spectrumData, nil
+	return out, nil
 }
+
 func ParseSpectrumAnalysisFile(data []byte) (SpectrumAnalysisData, error) {
 	// Step 2: Create a buffer for binary reading
 	buffer := bytes.NewBuffer(data)

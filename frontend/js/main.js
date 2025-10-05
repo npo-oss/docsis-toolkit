@@ -29,6 +29,7 @@ const NAV_LINKS = {
     modemRfChannelLink: "modemRfChannel",
     modemFirmwareLink: "modemFirmware",
     cmtsModemTreeLink: "cmtsModemTree",
+    cmtsRolloffExplorerLink: "cmtsRolloffExplorer",
 };
 
 // Pretty route slug mapping for human-readable hash paths
@@ -43,6 +44,7 @@ const PAGE_SLUGS = {
     modemOfdmConst: 'ofdm-constellation',
     modemOfdmMer: 'ofdm-mer',
     cmtsModemTree: 'cmts-tree',
+    cmtsRolloffExplorer: 'cmts-rolloff',
 };
 
 const SLUG_TO_PAGE = Object.fromEntries(Object.entries(PAGE_SLUGS).map(([k,v]) => [v,k]));
@@ -245,6 +247,153 @@ const PAGE_CONFIG = {
         submitHandler: "fetchModemRfChannel",
         autoFetchHandler: "fetchModemRfChannel",
     }),
+    cmtsRolloffExplorer: {
+        script: "/js/cmtsRolloffExplorer.js",
+        render: () => `
+        <div class="d-flex flex-wrap align-items-center justify-content-between mb-2">
+            <h1 class="mb-2">Rolloff Explorer</h1>
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="rolloffRefresh">Refresh CMTS/Domain</button>
+                <button type="button" class="btn btn-sm btn-primary" id="rolloffFetch">Fetch Spectra</button>
+            </div>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label for="rolloffCmtsSelect" class="form-label">CMTS</label>
+            <select id="rolloffCmtsSelect" class="form-select form-select-sm"></select>
+          </div>
+          <div class="col-md-4">
+            <label for="rolloffDomainSelect" class="form-label">Mac-Domain</label>
+            <select id="rolloffDomainSelect" class="form-select form-select-sm"></select>
+          </div>
+        </div>
+        <hr class="my-3"/>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#captureOptions" aria-expanded="false" aria-controls="captureOptions">Capture Options</button>
+          <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#visualOptions" aria-expanded="false" aria-controls="visualOptions">Visualisation Options</button>
+        </div>
+        <div id="captureOptions" class="collapse">
+        <div class="row g-2">
+          <div class="col-md-2">
+            <label class="form-label">Inactivity Timeout</label>
+            <input id="inactivity_timeout" type="number" class="form-control form-control-sm" value="60" min="1" />
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">First Center Freq (Hz)</label>
+            <input id="first_segment_center_frequency_hz" type="number" class="form-control form-control-sm" value="500000000" min="1" />
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Last Center Freq (Hz)</label>
+            <input id="last_segment_center_frequency_hz" type="number" class="form-control form-control-sm" value="1000000000" min="1" />
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Span (Hz)</label>
+            <input id="segment_frequency_span_hz" type="number" class="form-control form-control-sm" value="20000000" min="1" />
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Bins/Segment</label>
+            <input id="num_bins_per_segment" type="number" class="form-control form-control-sm" value="16" min="1" />
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Window Function</label>
+            <input id="window_function" type="number" class="form-control form-control-sm" value="1" min="0" />
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Averages</label>
+            <input id="number_of_averages" type="number" class="form-control form-control-sm" value="4" min="1" />
+          </div>
+          <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="force_tftp" />
+              <label class="form-check-label" for="force_tftp">Force TFTP</label>
+            </div>
+          </div>
+        </div>
+        </div>
+        <div id="visualOptions" class="collapse mt-2">
+        <div class="row g-2">
+          <div class="col-md-2">
+            <label class="form-label">Bin Width (MHz)</label>
+            <input id="bin_width_mhz" type="number" class="form-control form-control-sm" value="2" min="1" />
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Groups</label>
+            <input id="group_count" type="number" class="form-control form-control-sm" value="2" min="1" />
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Smooth Window (bins)</label>
+            <input id="smooth_window_bins" type="number" class="form-control form-control-sm" value="1" min="1" />
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Norm Window (bins)</label>
+            <input id="norm_bins" type="number" class="form-control form-control-sm" value="30" min="1" />
+          </div>
+          <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="show_group_avg" checked />
+              <label class="form-check-label" for="show_group_avg">Show Group Avg</label>
+            </div>
+          </div>
+          <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="show_group_envelope" />
+              <label class="form-check-label" for="show_group_envelope">Show Min/Max</label>
+            </div>
+          </div>
+          <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="show_raw_samples" checked/>
+              <label class="form-check-label" for="show_raw_samples">Show Raw</label>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Raw Mode</label>
+            <select id="raw_mode" class="form-select form-select-sm">
+              <option value="raw" selected>Raw</option>
+              <option value="smoothed">Raw (smoothed)</option>
+            </select>
+          </div>
+          <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="raw_blue" checked />
+              <label class="form-check-label" for="raw_blue">Raw in Blue</label>
+            </div>
+          </div>
+          <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="show_percentiles" checked />
+              <label class="form-check-label" for="show_percentiles">Show Percentiles</label>
+            </div>
+          </div>
+          <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="accessible_colors" />
+              <label class="form-check-label" for="accessible_colors">Accessible Colors</label>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">Percentiles (0-1, comma)</label>
+            <input id="percentiles" type="text" class="form-control form-control-sm" value="0.01,0.5,0.99" />
+          </div>
+        </div>
+        </div>
+        <div class="d-flex justify-content-end align-items-center mt-2 mb-2">
+            <button type="button" class="btn btn-sm btn-outline-primary" id="rolloffRedraw">Redraw Graph</button>
+        </div>
+        <div class="chart-container" id="rolloffRangerContainer"></div>
+        <div class="mt-2 chart-container" id="rolloffChartContainer">
+            <canvas id="rolloffChart"></canvas>
+        </div>
+        <div class="mt-2 chart-container" id="rolloffChart2Container">
+            <canvas id="rolloffChart2"></canvas>
+        </div>
+        `,
+        afterScript: () => {
+            if (typeof window.cmtsRolloffExplorerInit === 'function') {
+                try { window.cmtsRolloffExplorerInit(); } catch (e) { console.error('rolloff init failed', e); }
+            }
+        },
+    },
     modemFirmware: {
         formId: "modemFirmwareForm",
         inputId: "modemId",
@@ -427,11 +576,16 @@ function parseLocation() {
     // Prefer pretty hash paths like: #/modem/<id>/<slug> or #/modem/<slug> or #/cmts/tree
     const raw = window.location.hash || '';
     if (raw.startsWith('#/')) {
-        const path = raw.slice(2).replace(/^\/+/, '');
+        const body = raw.slice(2);
+        const pathOnly = body.split('?')[0]; // strip query from hash path
+        const path = pathOnly.replace(/^\/+/, '');
         const parts = path.split('/').filter(Boolean);
         // /cmts/tree
         if (parts[0] === 'cmts' && parts[1] === 'tree') {
             return { page: 'cmtsModemTree', modemID: '', autoFetch: false };
+        }
+        if (parts[0] === 'cmts' && parts[1] === 'rolloff') {
+            return { page: 'cmtsRolloffExplorer', modemID: '', autoFetch: false };
         }
         // /modem/<id>/<slug> or /modem/<slug>
         if (parts[0] === 'modem') {
@@ -528,6 +682,10 @@ function navigateToPage(page) {
     const id = current.modemID ? encodeURIComponent(current.modemID) : '';
     if (page === 'cmtsModemTree') {
         window.location.hash = '#/cmts/tree';
+        return;
+    }
+    if (page === 'cmtsRolloffExplorer') {
+        window.location.hash = '#/cmts/rolloff';
         return;
     }
     if (id) {

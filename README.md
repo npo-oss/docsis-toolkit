@@ -132,6 +132,7 @@ Happy troubleshooting!
     - `modemUi.loadStatus(...)` renders table skeletons while fetching.
     - `modemUi.showSpinner(container)` shows a placeholder skeleton for `.chart-container`.
   - Build page markup with `js/main.js` page config; feature logic sits in `js/*.js` files per page.
+  - Charts: uPlot is used for interactive plots (e.g., Rolloff Explorer) with a touch‑friendly range selector.
 
 ### Updating vendor assets
 - Replace `frontend/css/bootstrap.min.css` and `frontend/js/bootstrap.bundle.min.js` with new versions as needed.

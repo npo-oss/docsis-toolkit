@@ -7,6 +7,7 @@
     <link rel="icon" type="image/x-icon" href="{{ asset "/DOCSIS-192px-8col.png" }}">
     <link rel="stylesheet" href="{{ asset "/css/bootstrap.min.css" }}">
     <link rel="stylesheet" href="{{ asset "/css/bootstrap-icons.min.css" }}">
+    <link rel="stylesheet" href="{{ asset "/css/uPlot.min.css" }}">
     <link rel="stylesheet" href="{{ asset "/css/custom.css" }}">
 </head>
 <body>
@@ -48,6 +49,7 @@
                     </a>
                     <ul class="dropdown-menu" aria-labelledby="cmtsDropdown">
                         <li><a class="dropdown-item" href="#/cmts/tree" id="cmtsModemTreeLink">CMTS Modem Tree</a></li>
+                        <li><a class="dropdown-item" href="#/cmts/rolloff" id="cmtsRolloffExplorerLink">Rolloff Explorer</a></li>
                     </ul>
                 </li>
             </ul>
@@ -79,7 +81,8 @@
         "/js/modemOfdmMer.js": "{{ asset "/js/modemOfdmMer.js" }}",
         "/js/modemRfChannel.js": "{{ asset "/js/modemRfChannel.js" }}",
         "/js/modemFirmware.js": "{{ asset "/js/modemFirmware.js" }}",
-        "/js/cmtsModemTree.js": "{{ asset "/js/cmtsModemTree.js" }}"
+        "/js/cmtsModemTree.js": "{{ asset "/js/cmtsModemTree.js" }}",
+        "/js/cmtsRolloffExplorer.js": "{{ asset "/js/cmtsRolloffExplorer.js" }}"
       };
     </script>
 
@@ -88,5 +91,6 @@
     <script src="{{ asset "/js/bootstrap.bundle.min.js" }}"></script>
     <script src="{{ asset "/js/chart.js" }}" defer></script>
     <script src="{{ asset "/js/chartjs-plugin-annotation.min.js" }}" defer></script>
+    <script src="{{ asset "/js/uPlot.iife.min.js" }}" defer></script>
 </body>
 </html>

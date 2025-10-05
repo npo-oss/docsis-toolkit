@@ -80,9 +80,22 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 - Response: `ModemFwUpdateResponse`, listing the modem’s detected firmware and eligible upgrades filtered from `config.Config.ModemFirmware`.
 - Intended for UI decision making; does not trigger an upgrade.
 
-#### GET `/api/modem/{id}/spectrum[?force_tftp=true]`
-- When `force_tftp=true`, always perform a bulk capture via the internal TFTP server. Default (`false`) reuses SNMP-only collection if supported.
+#### GET `/api/modem/{id}/spectrum[?force_tftp=true&setup…]`
+- Optional query params to control capture setup (defaults in parentheses):
+  - `force_tftp` (false) – force bulk capture via internal TFTP.
+  - `inactivity_timeout` (60) – seconds before capture auto-disables.
+  - `first_segment_center_frequency_hz` (112500000)
+  - `last_segment_center_frequency_hz` (1212500000)
+  - `segment_frequency_span_hz` (25000000)
+  - `num_bins_per_segment` (128)
+  - `window_function` (1)
+  - `number_of_averages` (4)
 - Response: `SpectrumResponse`, a list of spectrum analysis payloads with capture metadata and frequency/amplitude bins.
+ - Validation:
+   - All numeric parameters must be positive integers.
+   - `last_segment_center_frequency_hz` must be greater than or equal to `first_segment_center_frequency_hz`.
+   - `window_function` must be non-negative; `number_of_averages` and `num_bins_per_segment` must be greater than zero.
+   - Unspecified parameters use the defaults above; supplied values act as per-request overrides only.
 
 #### GET `/api/modem/{id}/rfchannel`
 - Response: `RfChannelResponse`, aggregating downstream/upstream channel state including power, SNR, modulation, and lock status.

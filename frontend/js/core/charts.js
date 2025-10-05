@@ -80,7 +80,7 @@
   }
 
   // Normalise dataset options and coerce numeric values for safer chart rendering.
-  function lineDataset({ label, points, borderColor = 'rgba(75, 192, 192, 1)', backgroundColor = 'rgba(75, 192, 192, 0.1)', fill = false, tension = 0.4, pointRadius = 0, borderWidth = 1, yAxisID = undefined, spanGaps = false }) {
+  function lineDataset({ label, points, borderColor = 'rgba(75, 192, 192, 1)', backgroundColor = 'rgba(75, 192, 192, 0.1)', fill = false, tension = 0.4, pointRadius = 0, borderWidth = 1, yAxisID = undefined, spanGaps = false, ...rest }) {
     const normalized = Array.isArray(points) ? points.map((point) => {
       if (!point) return null;
       if (typeof point.x === 'number' && typeof point.y === 'number') return point;
@@ -100,6 +100,8 @@
       pointRadius,
       yAxisID,
       spanGaps,
+      // carry through any extra dataset options (e.g., datasetType, hoverRadius)
+      ...rest,
     };
   }
 
