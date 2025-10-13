@@ -19,11 +19,23 @@ h2 { font-size: 1.2rem; margin: 0.6rem 0 0.6rem; }
 h5 { font-size: 1.05rem; margin: 0.4rem 0 0.4rem; }
 
 /* Reusable containers */
-.chart-container { height: 400px; margin-bottom: 6px; }
+.chart-container { height: 400px; width: 100%; margin-bottom: 6px; }
 /* Allow children to be full width, but only canvases should stretch to full height.
    uPlot roots are divs; they manage their own height via JS options. */
 .chart-container > * { width: 100%; }
 .chart-container > canvas { width: 100%; height: 100%; }
+
+.barchart-inner { width: 100%; min-height: 320px; }
+
+.table-responsive {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
 
 /* uPlot ranger grips for rolloff explorer */
 .u-select { pointer-events: all; cursor: grabbing; }

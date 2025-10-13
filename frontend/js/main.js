@@ -152,14 +152,22 @@ const PAGE_CONFIG = {
         <div id="AtdmaTabsWrapper" class="d-none">
             <ul class="nav nav-tabs" id="atdmaTab" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <a class="nav-link active" id="tap-tab" data-bs-toggle="tab" href="#tap-pane" role="tab" aria-controls="tap-pane" aria-selected="true">Tap Values</a>
+                  <a class="nav-link active" id="slope-tab" data-bs-toggle="tab"
+                     href="#slope-pane" role="tab" aria-controls="slope-pane"
+                     aria-selected="true">Slope &amp; GD</a>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <a class="nav-link" id="tap-tab" data-bs-toggle="tab" href="#tap-pane" role="tab" aria-controls="tap-pane" aria-selected="false">Tap Values</a>
                 </li>
                 <li class="nav-item" role="presentation">
                     <a class="nav-link" id="tdr-tab" data-bs-toggle="tab" href="#tdr-pane" role="tab" aria-controls="tdr-pane" aria-selected="false">TDR</a>
                 </li>
             </ul>
             <div class="tab-content" id="atdmaTabContent">
-                <div class="tab-pane fade show active p-2" id="tap-pane" role="tabpanel" aria-labelledby="tap-tab">
+                <div class="tab-pane fade show active p-2" id="slope-pane" role="tabpanel" aria-labelledby="slope-tab">
+                  <div id="SlopeContainer" class="w-100"></div>
+                </div>
+                <div class="tab-pane fade p-2" id="tap-pane" role="tabpanel" aria-labelledby="tap-tab">
                     <div id="ChannelContainer" class="w-100"></div>
                 </div>
                 <div class="tab-pane fade p-2" id="tdr-pane" role="tabpanel" aria-labelledby="tdr-tab">
@@ -669,7 +677,7 @@ function attachPageHandlers(config) {
     const inputId = config.inputId || 'modemId';
     const input = document.getElementById(inputId);
     if (input) {
-        setTimeout(() => { try { input.focus(); } catch (_) {} }, 0);
+        setTimeout(() => { try { input.focus(); } catch (_) { } }, 0);
     }
     if (typeof config.afterScript === "function") {
         config.afterScript();

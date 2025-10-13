@@ -40,6 +40,15 @@ type ModemAtdmaPreEqResponse struct {
 	AtdmaPreEqMeasurementData []AtdmaChannelData `json:"AtdmaPreEqData"` // List of ATDMA channel data
 }
 
+// PreEqHeader carries the first 4 bytes of the equalizer structure (CM-GL-PNMP-V03 §6.2).
+// Header layout: MainT (1-based main tap), T/Symb, #Taps, Rsvd.
+type PreEqHeader struct {
+	MainTapPos int // MainT, 1-based index of the main tap (typical = 8; not guaranteed) (§6.3.1 note)
+	TapPerSym  int // T/Symb (usually 1 for T-spaced)
+	NumTaps    int // #Taps
+	Rsvd       int // Reserved
+}
+
 // FFTValues holds the frequency and corresponding amplitude data from the FFT
 type FFTValues struct {
 	Frequencies float64 `json:"freq_in_MHz"` // Frequency in MHz
@@ -55,23 +64,40 @@ type TDR struct {
 	RefinedAmplitude  float64 `json:"amplitude_in_db"` // Amplitude of the echo
 }
 
-// TapProcessedData holds processed tap data including FFT results
+// TapProcessedData holds processed tap data including metrics and frequency response
 type TapProcessedData struct {
-	AbsDB     []float64   `json:"tap_abs_db"`               // Absolute values in dB
-	FFTValues []FFTValues `json:"fft_values"`               // FFT values for frequency analysis
-	TDR       []TDR       `json:"tdr"`                      // Absolute values in dB
-	MTE       float64     `json:"mte"`                      // Main Tap Nominal Amplitude
-	MTNA      float64     `json:"mtna"`                     // Main Tap Nominal Amplitude
-	MTNE      float64     `json:"mtne"`                     // Main Tap Nominal Energy
-	PreMTE    float64     `json:"pre_mte"`                  // Pre-Main Tap Energy CM-GL-PNMP-V03 s6.3.3
-	PostMTE   float64     `json:"post_mte"`                 // Post-Main Tap Energy CM-GL-PNMP-V03 s6.3.4
-	TTE       float64     `json:"tte"`                      // Total Tap Energy CM-GL-PNMP-V03 s6.3.5
-	MTC       float64     `json:"mtc_db"`                   // Main Tap Compression CM-GL-PNMP-V03 s6.3.6 in dB
-	MRL       float64     `json:"microreflection_level_db"` // Microreflection Level in dB
-	MTR       float64     `json:"mtr_db"`                   // Main Tap Ratio CM-GL-PNMP-V03 s6.3.7 in db
-	NMTER     float64     `json:"nmter_db"`                 // Non-Main Tap to Total Energy Ratio (Distortion Metric) CM-GL-PNMP-V03 s6.3.8 in db
-	PreMTTER  float64     `json:"pre_mtter_db"`             // Pre-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.9 in db
-	PostMTTER float64     `json:"post_mtter_db"`            // Post-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.10 in db
+	AbsDB     []float64   `json:"tap_abs_db"`                // Tap-domain magnitude (dB), normalized to 0 dB peak (for plotting)
+	FFTValues []FFTValues `json:"fft_values"`                // Frequency response derived from taps (see §6.4)
+	TDR       []TDR       `json:"tdr"`                       // Echo list from tap-domain analysis (TDR-like)
+	MTE       float64     `json:"mte"`                       // Main Tap Energy (R^2+I^2 of main tap) (§6.3.1)
+	MTNA      float64     `json:"mtna"`                      // Nominal main-tap amplitude (device nominal, e.g., 2047/1023/511) (§6.3.2)
+	MTNE      float64     `json:"mtne"`                      // Nominal main-tap energy = MTNA^2 (§6.3.2)
+	PreMTE    float64     `json:"pre_mte"`                   // Pre-Main Tap Energy (§6.3.3)
+	PostMTE   float64     `json:"post_mte"`                  // Post-Main Tap Energy (§6.3.4)
+	TTE       float64     `json:"tte"`                       // Total Tap Energy = Pre+Main+Post (§6.3.5)
+	MTC       float64     `json:"mtc_db"`                    // Main Tap Compression (dB) (§6.3.6)
+	MRL       float64     `json:"microreflection_level_dbc"` // Micro-reflection level (dBc), via ripple→VSWR→|Γ| (Appendix IV)
+	MTR       float64     `json:"mtr_db"`                    // Main Tap Ratio (dB) (§6.3.7)
+	NMTER     float64     `json:"nmter_db"`                  // Non-Main-Tap to Total Energy Ratio (dB) (§6.3.8)
+	PreMTTER  float64     `json:"pre_mtter_db"`              // Pre-Main-Tap to Total Energy Ratio (dB) (§6.3.9)
+	PostMTTER float64     `json:"post_mtter_db"`             // Post-Main-Tap to Total Energy Ratio (dB) (§6.3.10)
+	PPESR     float64     `json:"ppesr_db"`                  // Pre-Post Energy Symmetry Ratio (dB) (§6.3.11)
+	PPTSR     float64     `json:"pptsr_db"`                  // Pre-Post Tap Symmetry Ratio using main±1 taps (dB) (§6.3.11)
+	// Amplitude slope and ripple (after detrend) CM-GL-PNM-HFC-V01 §6.2.5.3.3 & §6.2.5.3.6
+	AmpSlope_dB_per_MHz float64 `json:"amp_slope_db_per_mhz"` // linear least-squares slope of FR amplitude vs freq
+	AmpRipplePP_dB      float64 `json:"amp_ripple_pp_db"`     // peak-to-peak ripple after slope removal
+	AmpRippleRMS_dB     float64 `json:"amp_ripple_rms_db"`    // RMS ripple after slope removal
+	// Group delay stats from FR phase CM-GL-PNM-HFC-V01 §6.2.5.3.4–.5 (ripple) & §6.2.5.3.7–.8 (slope/mean)
+	GDMean_ns               float64   `json:"gd_mean_ns"`              // mean(τ) in ns
+	GDSlope_ns_per_MHz      float64   `json:"gd_slope_ns_per_mhz"`     // least-squares slope of τ vs freq
+	GDRipplePP_ns           float64   `json:"gd_ripple_pp_ns"`         // peak-to-peak ripple after slope removal
+	GDRippleRMS_ns          float64   `json:"gd_ripple_rms_ns"`        // RMS ripple after slope removal
+	RippleFreqMHz           []float64 `json:"ripple_freq_mhz"`         // x-axis for both plots
+	AmpRippleDetrended_dB   []float64 `json:"amp_ripple_detrended_db"` // y (after removing a·x+b)
+	GDRippleDetrended_ns    []float64 `json:"gd_ripple_detrended_ns"`  // y (after removing a·x+b)
+	GDExpectedMain_ns       float64   `json:"gd_expected_main_ns"`     // (MainTapPos-1)/symbolRate (debug/QA)
+	GDIntercept_ns_for_plot float64   `json:"-"`                       // internal (not serialized)
+
 }
 
 // ModemAtdmaPreEqHandler handles requests to retrieve ATDMA pre-equalization data
@@ -165,10 +191,13 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 
 		// Process the equalization data if it's available
 		if len(eqData) > 0 {
-			tapValues, parseErr := parseAtdmaPreEqData(eqData)
+			preEqHeader, tapValues, parseErr := parseAtdmaPreEqData(eqData)
 			if parseErr == nil {
 				// Process the tap values and store the results
-				channelData.PreEqMeasurements = append(channelData.PreEqMeasurements, processTapData(tapValues, channelWidth, txPower, channelFrequency))
+				channelData.PreEqMeasurements = append(
+					channelData.PreEqMeasurements,
+					processTapData(tapValues, preEqHeader, channelWidth, txPower, channelFrequency),
+				)
 			} else {
 				channelLogger.Error("failed to parse eq data", slog.Any("err", parseErr))
 			}
@@ -190,214 +219,371 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 	}
 }
 
-// parseAtdmaPreEqData parses the equalization data from a byte slice into TapData
-func parseAtdmaPreEqData(byteData []byte) ([]TapData, error) {
+// parseAtdmaPreEqData parses the CM equalization data into header + taps.
+// Header layout (first 4 bytes): MainT, T/Symb, #Taps, Rsvd (§6.2). Coeffs follow as (F1r,F1i), (F2r,F2i), …
+// Encoding is auto-detected per burst: supports both 4-nibble (16-bit) and 3-nibble (12-bit) interpretations (§§6.2.1–6.2.3).
+func parseAtdmaPreEqData(byteData []byte) (PreEqHeader, []TapData, error) {
 	if len(byteData) < 4 {
-		return nil, fmt.Errorf("byteData too short to contain header")
+		return PreEqHeader{}, nil, fmt.Errorf("byteData too short to contain header")
 	}
-	numTaps := int(byteData[2])
-	if len(byteData) < 4+numTaps*4 {
-		return nil, fmt.Errorf("byteData too short to contain all tap values")
+	header := PreEqHeader{
+		MainTapPos: int(byteData[0]),
+		TapPerSym:  int(byteData[1]),
+		NumTaps:    int(byteData[2]),
+		Rsvd:       int(byteData[3]),
+	}
+	if header.NumTaps <= 0 {
+		return header, nil, fmt.Errorf("invalid #Taps=%d", header.NumTaps)
+	}
+	need := 4 + header.NumTaps*4
+	if len(byteData) < need {
+		return header, nil, fmt.Errorf("byteData too short: have=%d need>=%d", len(byteData), need)
 	}
 
-	var tapValues []TapData
-	for i := 0; i < numTaps; i++ {
-		offset := 4 + i*4
-		realPart := int(byteData[offset])<<8 | int(byteData[offset+1])
-		imagPart := int(byteData[offset+2])<<8 | int(byteData[offset+3])
-		tapValues = append(tapValues, TapData{
-			TapIndex: i + 1,                       // Increment the tap index (1-based)
-			ValueR:   decodeCoefficient(realPart), // Decode the real part
-			ValueI:   decodeCoefficient(imagPart), // Decode the imaginary part
+	use12 := detectCoeffEncoding(byteData, header.NumTaps)
+
+	taps := make([]TapData, 0, header.NumTaps)
+	for i := 0; i < header.NumTaps; i++ {
+		o := 4 + i*4
+		r := int(byteData[o])<<8 | int(byteData[o+1])    // big-endian real
+		mi := int(byteData[o+2])<<8 | int(byteData[o+3]) // big-endian imag
+
+		var R, I int
+		if use12 {
+			R = decodeCoeff12(r) // 12-bit path (§6.2.2–§6.2.3)
+			I = decodeCoeff12(mi)
+		} else {
+			R = decodeCoeff16(r) // 16-bit path (§6.2.1)
+			I = decodeCoeff16(mi)
+		}
+
+		taps = append(taps, TapData{
+			TapIndex: i + 1,
+			ValueR:   R,
+			ValueI:   I,
 		})
 	}
-	return tapValues, nil
+	return header, taps, nil
 }
 
-// decodeCoefficient decodes a 16-bit signed coefficient value
-func decodeCoefficient(value int) int {
-	cleanedValue := value & 0xFFFF // changed to 0xFFFF to invert full four-Nibbles instead of the previous 3
-	//if cleanedValue&0x0800 != 0 {  // To be checked as CM-GL-PNMP-V03 s6.2 calls for check of fith bit only with the three-Nibble Decoder
-	if cleanedValue&0x8000 != 0 { // should only check if fist(most left) bit is set
-		// If the sign bit is set, compute the negative value using two's complement
-		return -((^cleanedValue & 0xFFFF) + 1) // changed to 0xFFFF to invert full four Nibbles instead of the previous 3
+// decodeCoeff12 implements the 12-bit path (mask top nibble, 2's complement over 12 bits) (§6.2.2–§6.2.3).
+func decodeCoeff12(value int) int {
+	v := value & 0x0FFF // keep 12 bits
+	if v&0x0800 != 0 {  // 12-bit sign bit
+		return v - 0x1000
 	}
-	return cleanedValue
+	return v
 }
 
-// processTapData generates FFT results from tap values and performs normalization
-func processTapData(tapValues []TapData, channelWidth int, txPower float64, channelFrequency int) TapProcessedData {
-	n := 64 // Number of FFT sample points
+// decodeCoeff16 implements the 16-bit path (full 4 nibbles, 2's complement) (§6.2.1).
+func decodeCoeff16(value int) int {
+	v := value & 0xFFFF
+	if v&0x8000 != 0 {
+		return v - 0x10000
+	}
+	return v
+}
 
-	BinCount := len(tapValues) // Number of taps provided
-	const MainTapId = 7        // Tap is assumed to be the main tap. Tap 8 = Index 7
+// detectCoeffEncoding inspects the MSB high-nibble distribution to choose 12-bit vs 16-bit (§§6.2.1–6.2.3).
+// Heuristic: if the MSB's high nibble is 0x0 for a large majority and 0xF is rare, use 12-bit; else use 16-bit.
+func detectCoeffEncoding(byteData []byte, numTaps int) (use12bit bool) {
+	const start = 4
+	total := 0
+	zeros := 0
+	ffs := 0
+	for i := 0; i < numTaps; i++ {
+		o := start + i*4
+		for _, msb := range []byte{byteData[o], byteData[o+2]} { // real MSB, imag MSB
+			hi := (msb >> 4) & 0x0F
+			if hi == 0x0 {
+				zeros++
+			}
+			if hi == 0xF {
+				ffs++
+			}
+			total++
+		}
+	}
+	if total == 0 {
+		return false
+	}
+	zr := float64(zeros) / float64(total)
+	fr := float64(ffs) / float64(total)
+	// If ≥80% have 0x0 high-nibble and <15% have 0xF, assume 12-bit; else 16-bit.
+	return zr >= 0.80 && fr <= 0.15
+}
 
-	// Convert values to floats for calculations
+// processTapData computes pre/post energies and key ratios per §6.3, builds FR via FFT (§6.4), and estimates MRL (Appendix IV).
+// Inputs:
+//   - tapValues: decoded coefficients (R/I) as TapData.
+//   - header: PreEqHeader with MainT (1-based), T/Symb, #Taps (§6.2).
+//   - channelWidth/channelFrequency: required for FR placement (§6.4.1; coeffs + center freq + RF BW).
+//   - txPower: added to FR for multi-channel overlay visualization only; ratio metrics remain relative.
+func processTapData(tapValues []TapData, header PreEqHeader, channelWidth int, txPower float64, channelFrequency int) TapProcessedData {
+	n := 64 // FFT length (zero-padded) for smoother FR visualization; transform is of the tap impulse response.
+
+	binCount := len(tapValues)
+	mainIdx := header.MainTapPos - 1 // 0-based
+
 	channelWidthFloat := float64(channelWidth)
 	channelFrequencyFloat := float64(channelFrequency)
 	nFloat := float64(n)
 	halfChannelWidth := channelWidthFloat / 2
 	deltaFrequency := channelWidthFloat / nFloat
 
-	var abs []float64         // List of absolute values
-	var compl []complex128    // List of complex numbers for FFT
-	var absDB []float64       // Absolute values converted to dB
-	var fftValues []FFTValues // FFT values for frequency analysis
+	abs := make([]float64, 0, binCount)
+	compl := make([]complex128, 0, n)
+	absDB := make([]float64, 0, binCount)
+	var fftValues []FFTValues
 
-	// MTNA/MTNE related variables
-	var preMTE, postMTE float64
-	var mte, mtna, mtne float64
+	// Energy partitions (§§6.3.3–6.3.5)
+	var preMTE, postMTE, mte float64
 
-	// Calculate TE, absolute values, and construct complex numbers
 	for i, tap := range tapValues {
-		// Tap Energy (TE) = Real^2 + Imaginary^2
-		TE := float64(tap.ValueR)*float64(tap.ValueR) + float64(tap.ValueI)*float64(tap.ValueI)
+		TE := tapEnergy(tap) // R^2 + I^2
 
-		// PreMTE: Sum taps before main tap (assume main tap at index 7)
-		if i < MainTapId {
-			preMTE += TE
+		if i < mainIdx {
+			preMTE += TE // §6.3.3
+		} else if i == mainIdx {
+			mte = TE // §6.3.1
+		} else {
+			postMTE += TE // §6.3.4
 		}
 
-		// Main Tap calculations
-		if i == MainTapId {
-			// MTE: Adaptive Equalizer Main Tap Energy CM-GL-PNMP-V03 s6.3.1
-			mte = TE
-
-			real := math.Abs(float64(tap.ValueR)) // Absolute value of the real part of the main tap
-
-			// Main Tap Nominal Energy and Main Tap Nominal Amplitude CM-GL-PNMP-V03 s6.3.2
-			// values are based on thresholds applied to the real part of the main tap. Constants cause: why calculate? ;=)
-			const (
-				MTNA_2047 = 2047.0
-				MTNE_2047 = 4190209.0 // 2047^2
-
-				MTNA_1023 = 1023.0
-				MTNE_1023 = 1046529.0 // 1023^2
-
-				MTNA_511 = 511.0
-				MTNE_511 = 261121.0 // 511^2
-			)
-			switch {
-			case real >= 1024:
-				mtna = MTNA_2047
-				mtne = MTNE_2047
-			case real >= 512:
-				mtna = MTNA_1023
-				mtne = MTNE_1023
-			default:
-				mtna = MTNA_511
-				mtne = MTNE_511
-			}
-		}
-
-		// PostMTE: Sum taps after main tap
-		if i > MainTapId {
-			postMTE += TE
-		}
-
-		// Append to complex list and absolute list
 		abs = append(abs, math.Sqrt(TE))
 		compl = append(compl, complex(float64(tap.ValueR), float64(tap.ValueI)))
 	}
 
-	// Normalize the absolute values and convert them to dB
-	absMax := maxFloat64(abs)
-	for _, value := range abs {
-		if value == 0 {
-			value = 1 // Prevent division by zero
+	// Normalize tap-domain magnitude for plotting (not a spec metric).
+	absMax := abs[0]
+	for _, v := range abs {
+		if v > absMax {
+			absMax = v
 		}
-		dbValue := 20 * math.Log10(value/absMax)
-		absDB = append(absDB, dbValue)
+	}
+	const eps = 1e-12
+	if absMax < eps {
+		absMax = eps
+	}
+	for _, v := range abs {
+		db := 20 * math.Log10((v+eps)/absMax)
+		absDB = append(absDB, db)
 	}
 
-	// Pad the complex numbers to the FFT size
-	compl = append(compl, make([]complex128, n-BinCount)...)
+	// Frequency response via FFT (§6.4). Absolute calibration is separate; this is a relative FR.
+	if pad := n - binCount; pad > 0 {
+		compl = append(compl, make([]complex128, pad)...)
+	}
 
-	// Perform the FFT using the go-dsp library
 	fftResult := fft.FFT(compl)
+	fftResult = rollComplex128(fftResult, n/2) // center zero-frequency for display
 
-	// Roll the FFT result to center the zero frequency component
-	roller := n / 2
-	fftResult = rollComplex128(fftResult, roller)
-
-	// Calculate the mean power of the FFT results
+	// Relative FR referenced to mean magnitude; +TxPower is for visualization across channels only.
 	fftPowerMean := meanFFT(fftResult)
-
-	// Generate FFT values for each frequency bin
 	for k := 0; k < n; k++ {
 		frequency := ((float64(k)/nFloat*channelWidthFloat + 0.5*deltaFrequency) + (channelFrequencyFloat - halfChannelWidth)) / 1e6
-		fftDBValue := roundFloat((20*math.Log10(cmplx.Abs(fftResult[k])/fftPowerMean) + txPower), 4)
-		// Calculate the phase for this bin. This is very experimental
+		fftDBValue := roundFloat((20*math.Log10(cmplx.Abs(fftResult[k])/(fftPowerMean+eps)) + txPower), 4)
 		fftPhase := roundFloat(cmplx.Phase(fftResult[k]), 4)
-
-		// Append the calculated values to the fftValues slice
 		fftValues = append(fftValues, FFTValues{
 			Frequencies: frequency,
 			FFTAbsDB:    fftDBValue,
 			FFTPhase:    fftPhase,
 		})
 	}
-	// TTE: Total Tap Energy CM-GL-PNMP-V03 s6.3.5
-	tte := preMTE + mte + postMTE
-	// NMTER: Non-Main Tap to Total Energy Ratio (Distortion Metric) CM-GL-PNMP-V03 s6.3.8
-	mtr := 10 * math.Log10(mte/(preMTE+postMTE))
-	// NMTER: Non-Main Tap to Total Energy Ratio (Distortion Metric) CM-GL-PNMP-V03 s6.3.8
-	nmter := 10 * math.Log10((preMTE+postMTE)/tte)
-	// PreMTTER: Pre-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.9
-	preMTTER := 10 * math.Log10(preMTE/tte)
-	// PreMTTER: Pre-Main Tap to Total Energy Ratio CM-GL-PNMP-V03 s6.3.10
-	postMTTER := 10 * math.Log10(postMTE/tte)
-	// MTC (Main Tap Compression)
-	mtc := 10 * math.Log10(tte/mte)
 
-	// MRL (Microreflection Level)
+	// Totals & ratios (§6.3.5–6.3.10)
+	tte := preMTE + mte + postMTE                            // §6.3.5
+	mtr := 10 * math.Log10(mte/(preMTE+postMTE+eps))         // §6.3.7
+	nmter := 10 * math.Log10((preMTE+postMTE+eps)/(tte+eps)) // §6.3.8
+	preMTTER := 10 * math.Log10(preMTE/(tte+eps))            // §6.3.9
+	postMTTER := 10 * math.Log10(postMTE/(tte+eps))          // §6.3.10
+	mtc := 10 * math.Log10((tte+eps)/(mte+eps))              // §6.3.6
+
+	// MTNA/MTNE (§6.3.2): nominal amplitude bucket {2047, 1023, 511}; MTNE = MTNA^2.
+	mtna, mtne := inferMTNA(tapValues)
+
+	// MRL from amplitude ripple via VSWR→|Γ| (Appendix IV). Returns dBc.
 	maxPeak, minPeak := findPeaksFFT(fftResult)
 	mrl := calculateMRL(maxPeak, minPeak)
-	// Find alle Reflections/Echos in the tap response
-	echos := FindEchos(absDB, MainTapId, channelWidthFloat)
+
+	// Group delay indicators (§6.3.11)
+	ppesrVal := ppesr(preMTE, postMTE)
+	pptsrVal := pptsrAdjacent(tapValues, mainIdx) // uses mainMinusOne / mainPlusOne
+
+	// ---------- Amplitude slope/ripple (detrend on RF MHz axis) ----------
+	freqMHz := make([]float64, 0, len(fftValues))
+	ampdB := make([]float64, 0, len(fftValues))
+	phase := make([]float64, 0, len(fftValues))
+	for _, v := range fftValues {
+		freqMHz = append(freqMHz, v.Frequencies)
+		ampdB = append(ampdB, v.FFTAbsDB)
+		phase = append(phase, v.FFTPhase)
+	}
+	aAmp, bAmp := linearFit(freqMHz, ampdB)
+	ampRes := make([]float64, len(freqMHz))
+	var ampMin, ampMax, ampSum2 float64 = math.Inf(1), math.Inf(-1), 0
+	for i := range freqMHz {
+		r := ampdB[i] - (aAmp*freqMHz[i] + bAmp)
+		ampRes[i] = r
+		if r < ampMin {
+			ampMin = r
+		}
+		if r > ampMax {
+			ampMax = r
+		}
+		ampSum2 += r * r
+	}
+	ampPP := ampMax - ampMin
+	ampRMS := math.Sqrt(ampSum2 / float64(len(ampRes)))
+
+	// ---------- Group delay from unwrapped phase ----------
+	unw := unwrapPhase(phase)
+
+	// Use symbol-rate axis for derivative scale (fs = ATDMA symbol rate)
+	fs := symbolRateFromWidthHz(channelWidth) // Hz
+	// digital frequency (Hz) aligned with roll ([-fs/2, +fs/2))
+	fHz := make([]float64, len(freqMHz))
+	for k := range fHz {
+		fHz[k] = (float64(k)/nFloat - 0.5) * fs
+	}
+	dph_df := deriv(fHz, unw)
+
+	tau_ns := make([]float64, len(dph_df))
+	const twoPi = 2 * math.Pi
+	for i := range dph_df {
+		tau_ns[i] = -(1.0 / twoPi) * dph_df[i] * 1e9
+	}
+
+	// detrend τ on the **symbol-rate** MHz axis for correct ns/MHz units
+	fMHzDigital := make([]float64, len(fHz))
+	for i := range fHz {
+		fMHzDigital[i] = fHz[i] / 1e6
+	}
+	aGD, bGD := linearFit(fMHzDigital, tau_ns)
+	gdRes := make([]float64, len(tau_ns))
+	var gdMin, gdMax, gdSum2, gdSum float64 = math.Inf(1), math.Inf(-1), 0, 0
+	for i := range tau_ns {
+		r := tau_ns[i] - (aGD*fMHzDigital[i] + bGD)
+		gdRes[i] = r
+		if r < gdMin {
+			gdMin = r
+		}
+		if r > gdMax {
+			gdMax = r
+		}
+		gdSum2 += r * r
+		gdSum += tau_ns[i]
+	}
+	gdPP := gdMax - gdMin
+	gdRMS := math.Sqrt(gdSum2 / float64(len(gdRes)))
+	gdMean := gdSum / float64(len(tau_ns))
+
+	// expected GD from main tap (debug/QA)
+	gdExpected := (float64(header.MainTapPos-1) / fs) * 1e9
+	// Echo/TDR view. Search start at tap 10 is a product choice; distance uses assumed NVP.
+	echos := FindEchos(absDB, mainIdx, channelWidthFloat)
 
 	return TapProcessedData{
-		AbsDB:     absDB,     // Normalized absolute values in dB
-		FFTValues: fftValues, // FFT results with frequencies and amplitudes
-		MTE:       mte,
-		MTNA:      mtna,
-		MTNE:      mtne,
-		PreMTE:    preMTE,
-		PostMTE:   postMTE,
-		TTE:       tte,
-		MTC:       mtc,
-		MRL:       mrl,
-		MTR:       mtr,
-		NMTER:     nmter,
-		PreMTTER:  preMTTER,
-		PostMTTER: postMTTER,
+		AbsDB:     absDB,
+		FFTValues: fftValues,
 		TDR:       echos,
+
+		MTE:       mte,       // §6.3.1
+		MTNA:      mtna,      // §6.3.2
+		MTNE:      mtne,      // §6.3.2
+		PreMTE:    preMTE,    // §6.3.3
+		PostMTE:   postMTE,   // §6.3.4
+		TTE:       tte,       // §6.3.5
+		MTC:       mtc,       // §6.3.6
+		MTR:       mtr,       // §6.3.7
+		NMTER:     nmter,     // §6.3.8
+		PreMTTER:  preMTTER,  // §6.3.9
+		PostMTTER: postMTTER, // §6.3.10
+		PPESR:     ppesrVal,  // §6.3.11
+		PPTSR:     pptsrVal,  // §6.3.11
+		MRL:       mrl,       // Appendix IV
+
+		AmpSlope_dB_per_MHz: aAmp,
+		AmpRipplePP_dB:      ampPP,
+		AmpRippleRMS_dB:     ampRMS,
+
+		GDMean_ns:          gdMean,
+		GDSlope_ns_per_MHz: aGD,
+		GDRipplePP_ns:      gdPP,
+		GDRippleRMS_ns:     gdRMS,
+
+		// Detrended series for charts (x on RF MHz to match UI)
+		RippleFreqMHz:         freqMHz,
+		AmpRippleDetrended_dB: ampRes,
+		GDRippleDetrended_ns:  gdRes,
+
+		GDExpectedMain_ns: gdExpected,
 	}
 }
 
-// Helper function to find the maximum value in a float64 slice
-func maxFloat64(slice []float64) float64 {
-	max := slice[0]
-	for _, value := range slice {
-		if value > max {
-			max = value
+// tapEnergy returns R^2 + I^2 (squared magnitude) for a tap; used by §6.3 metrics.
+func tapEnergy(t TapData) float64 {
+	return float64(t.ValueR*t.ValueR + t.ValueI*t.ValueI)
+}
+
+// inferMTNA (and MTNE) scans all taps to determine the nominal amplitude bucket (2047/1023/511) (§6.3.2).
+func inferMTNA(all []TapData) (float64, float64) {
+	maxAbs := 0
+	for _, t := range all {
+		if a := int(math.Abs(float64(t.ValueR))); a > maxAbs {
+			maxAbs = a
+		}
+		if a := int(math.Abs(float64(t.ValueI))); a > maxAbs {
+			maxAbs = a
 		}
 	}
-	return max
+	var mtna float64
+	switch {
+	case maxAbs > 1023:
+		mtna = 2047
+	case maxAbs > 511:
+		mtna = 1023
+	default:
+		mtna = 511
+	}
+	return mtna, mtna * mtna
 }
 
-// Helper function to find the minimum value in a float64 slice. not neded for now
-//func minFloat64(slice []float64) float64 {
-//	min := slice[0]
-//	for _, value := range slice {
-//		if value < min {
-//			min = value
-//		}
-//	}
-//	return min
-//}
+// PPESR (Pre-Post Energy Symmetry Ratio), in dB (§6.3.11).
+func ppesr(preMTE, postMTE float64) float64 {
+	if preMTE <= 0 || postMTE <= 0 {
+		return math.NaN()
+	}
+	return 10 * math.Log10(postMTE/preMTE)
+}
 
-// Helper function to calculate the mean power of an FFT result
+// PPTSR (Pre-Post Tap Symmetry Ratio) using taps adjacent to main (main−1 and main+1), in dB (§6.3.11).
+func pptsrAdjacent(taps []TapData, mainIdx int) float64 {
+	mainMinusOne := mainIdx - 1
+	mainPlusOne := mainIdx + 1
+	if mainMinusOne < 0 || mainPlusOne >= len(taps) {
+		return math.NaN()
+	}
+	e7 := tapEnergy(taps[mainMinusOne])
+	e9 := tapEnergy(taps[mainPlusOne])
+	if e7 <= 0 || e9 <= 0 {
+		return math.NaN()
+	}
+	return 10 * math.Log10(e9/e7)
+}
+
+// calculateMRL estimates micro-reflection level (dBc) from peak-to-valley *amplitude* ripple (Appendix IV).
+// Steps: VSWR = 10^(ΔdB/20); |Γ| = (VSWR−1)/(VSWR+1); MRL(dBc) = 20·log10(|Γ|) = 10·log10(|Γ|^2).
+func calculateMRL(maxPeak, minPeak float64) float64 {
+	vswr := math.Pow(10, (maxPeak-minPeak)/20.0) // amplitude ripple → linear
+	gamma := (vswr - 1.0) / (vswr + 1.0)
+	if gamma <= 0 {
+		return math.NaN()
+	}
+	return 20 * math.Log10(gamma) // dBc
+}
+
+// meanFFT returns the mean magnitude of the FFT bins (used for relative FR normalization).
 func meanFFT(slice []complex128) float64 {
 	var sum float64
 	for _, value := range slice {
@@ -419,12 +605,6 @@ func roundFloat(val float64, precision uint) float64 {
 	return math.Round(val*ratio) / ratio
 }
 
-// Helper to calculate MRL
-func calculateMRL(maxPeak, minPeak float64) float64 {
-	delta := math.Pow(10, math.Abs(maxPeak-minPeak)/10)
-	return 10 * math.Log10(math.Pow((delta-1)/(delta+1), 2))
-}
-
 // Helper to find max and min peaks from FFT results
 func findPeaksFFT(fftResult []complex128) (float64, float64) {
 	var maxPeak, minPeak float64
@@ -440,11 +620,26 @@ func findPeaksFFT(fftResult []complex128) (float64, float64) {
 	return maxPeak, minPeak
 }
 
-// FindEchos analyzes the tap response to identify echos/reflections
+// Map DOCSIS ATDMA width → symbol rate (Hz)
+func symbolRateFromWidthHz(width int) float64 {
+	switch width {
+	case 6400000:
+		return 5.12e6
+	case 3200000:
+		return 2.56e6
+	case 1600000:
+		return 1.28e6
+	default:
+		return 0.8 * float64(width)
+	}
+}
+
+// FindEchos analyzes the normalized tap-domain magnitude (dB) to identify echoes/reflections.
+// ATDMA symbol rate is inferred from RF bandwidth: 6.4/3.2/1.6 MHz → 5.12/2.56/1.28 Msym/s.
+// Search starts at tap 10 by design (short in-home echoes are de-emphasized; NVP varies by cable).
 func FindEchos(tapValues []float64, mainTapId int, channelWidthFloat float64) []TDR {
 	var echos []TDR
 	var symrate float64
-	// well this could be better
 	switch {
 	case channelWidthFloat == 6400000.0:
 		symrate = 5.12
@@ -452,17 +647,14 @@ func FindEchos(tapValues []float64, mainTapId int, channelWidthFloat float64) []
 		symrate = 2.56
 	case channelWidthFloat == 1600000.0:
 		symrate = 1.28
-
 	}
 
-	// Check for local maxima starting from index 9(Tap 10)
+	// Local maxima scan from tap 10 (index 9). Parabolic interpolation refines sub-tap timing.
 	for i := 9; i < len(tapValues)-1; i++ {
 		if tapValues[i] > tapValues[i-1] && tapValues[i] > tapValues[i+1] {
-			// Perform polynomial approximation to refine the echo position
 			refinedIndex, amplitude := refineEchoPosition(i, tapValues[i-1], tapValues[i], tapValues[i+1])
-			// specific distance per cable type can be calculated in browser
-			distanceToMainTap := refinedIndex - float64(mainTapId)
-			// for quick analysis a propagation delay of NVP=0.83*c is assumed
+			distanceToMainTap := refinedIndex - float64(mainTapId) // taps
+			// One-way distance estimate with assumed NVP ≈ 0.83·c; symbol period = 1/symrate (µs).
 			distanceInM := (299792458.0 * 0.83 / symrate / 1e6 / 2.0) * distanceToMainTap
 
 			echos = append(echos, TDR{
@@ -494,4 +686,42 @@ func refineEchoPosition(index int, left, center, right float64) (float64, float6
 	amplitude := center - (b*b)/(4*a)
 
 	return refinedIndex, amplitude
+}
+
+// deriv: central-difference derivative dy/dx, same length as input (endpoints via forward/backward diff).
+func deriv(x, y []float64) []float64 {
+	n := len(x)
+	if n != len(y) || n < 2 {
+		return nil
+	}
+	d := make([]float64, n)
+	d[0] = (y[1] - y[0]) / (x[1] - x[0])
+	for i := 1; i < n-1; i++ {
+		d[i] = (y[i+1] - y[i-1]) / (x[i+1] - x[i-1])
+	}
+	d[n-1] = (y[n-1] - y[n-2]) / (x[n-1] - x[n-2])
+	return d
+}
+
+// detrend: y - (a*x + b); ripple metrics on residuals. CM-GL-PNM-HFC-V01 §6.2.5.3.3–.5
+func detrendAndRipple(x, y []float64) (slope, pp, rms float64) {
+	a, b := linearFit(x, y) // slope a (units: dB/MHz or ns/MHz)
+	if len(x) == 0 || len(x) != len(y) {
+		return math.NaN(), math.NaN(), math.NaN()
+	}
+	minv, maxv := math.Inf(1), math.Inf(-1)
+	var sum2 float64
+	for i := range x {
+		r := y[i] - (a*x[i] + b)
+		if r < minv {
+			minv = r
+		}
+		if r > maxv {
+			maxv = r
+		}
+		sum2 += r * r
+	}
+	pp = maxv - minv
+	rms = math.Sqrt(sum2 / float64(len(x)))
+	return a, pp, rms
 }
