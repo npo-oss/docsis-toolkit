@@ -200,31 +200,43 @@ func ParseRxMERFile(data []byte) (OfdmRxMERData, error) {
 		return OfdmRxMERData{}, fmt.Errorf("unexpected EOF: read %d bytes, expected %d", readBytes, header.RxMERDataLength)
 	}
 
-	// Process RxMER values
-	rxmerPoints := make([]OfdmRxMERPoint, header.RxMERDataLength)
-	rxmerValues := make([]float64, header.RxMERDataLength)
+	// Process RxMER values (skip 0xFF = not measurable, per CM-OSSIv3.1 s7.3.2.5)
+	rxmerPoints := make([]OfdmRxMERPoint, 0, header.RxMERDataLength)
+	rxmerValues := make([]float64, 0, header.RxMERDataLength)
 	sc0freqinkhz := float64(header.SubcarrierZeroFreqHz) / 1e3 // convert Subcarrier zero Frequency to kHz
 	var sumRxMER float64
 	for i, value := range subcarriers {
-		rxmer := float32(value) / 4.0 // divide by four cause quarterdB
+		if value == 0xFF {
+			continue
+		}
+		rxmer := float32(value) / 4.0 // quarter-dB steps
+		if rxmer < 0 {
+			rxmer = 0
+		} else if rxmer > 63.5 {
+			rxmer = 63.5
+		}
 		subcarrierId := uint16(header.FirstActiveSubcarrierIdx) + uint16(i)
 		scFreq := float32(float64(subcarrierId)*float64(header.SubcarrierSpacingKHz)+sc0freqinkhz) / 1e3 // convert to MHz
 
-		rxmerPoints[i] = OfdmRxMERPoint{
+		rxmerPoints = append(rxmerPoints, OfdmRxMERPoint{
 			SubcarrierIndex: subcarrierId,
 			ScFreq:          scFreq,
 			RxMER:           rxmer,
-		}
-		rxmerValues[i] = float64(rxmer)
+		})
+		rxmerValues = append(rxmerValues, float64(rxmer))
 		sumRxMER += float64(rxmer)
 	}
 
-	rxmerMean := float32(sumRxMER / float64(header.RxMERDataLength))
+	if len(rxmerValues) == 0 {
+		return OfdmRxMERData{}, fmt.Errorf("no measurable RxMER values")
+	}
+
+	rxmerMean := float32(sumRxMER / float64(len(rxmerValues)))
 	var varianceSum float64
 	for _, rxmer := range rxmerValues {
 		varianceSum += (rxmer - float64(rxmerMean)) * (rxmer - float64(rxmerMean))
 	}
-	rxmerStdDev := float32(math.Sqrt(varianceSum / float64(header.RxMERDataLength)))
+	rxmerStdDev := float32(math.Sqrt(varianceSum / float64(len(rxmerValues))))
 	sort.Float64s(rxmerValues)
 	rxmerPercentile01 := float32(rxmerValues[int(float64(len(rxmerValues))*0.001)])
 	rxmerPercentile5 := float32(rxmerValues[int(float64(len(rxmerValues))*0.05)])
