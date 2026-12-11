@@ -704,26 +704,3 @@ func deriv(x, y []float64) []float64 {
 	d[n-1] = (y[n-1] - y[n-2]) / (x[n-1] - x[n-2])
 	return d
 }
-
-// detrend: y - (a*x + b); ripple metrics on residuals. CM-GL-PNM-HFC-V01 §6.2.5.3.3–.5
-func detrendAndRipple(x, y []float64) (slope, pp, rms float64) {
-	a, b := linearFit(x, y) // slope a (units: dB/MHz or ns/MHz)
-	if len(x) == 0 || len(x) != len(y) {
-		return math.NaN(), math.NaN(), math.NaN()
-	}
-	minv, maxv := math.Inf(1), math.Inf(-1)
-	var sum2 float64
-	for i := range x {
-		r := y[i] - (a*x[i] + b)
-		if r < minv {
-			minv = r
-		}
-		if r > maxv {
-			maxv = r
-		}
-		sum2 += r * r
-	}
-	pp = maxv - minv
-	rms = math.Sqrt(sum2 / float64(len(x)))
-	return a, pp, rms
-}

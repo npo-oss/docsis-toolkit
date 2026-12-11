@@ -105,6 +105,10 @@ const PAGE_CONFIG = {
         afterTable: `
         <div class="row mt-5">
             <div class="col-md-6 mb-4">
+                <div id="OfdmaRawPhaseSwitch" class="form-check form-switch mb-2 d-none">
+                    <input class="form-check-input" type="checkbox" id="OfdmaRawPhase" />
+                    <label class="form-check-label" for="OfdmaRawPhase">Raw phase (before de-rotation)</label>
+                </div>
                 <div id="OfdmaPreEqChartContainer" class="w-100 chart-container">
                     <canvas id="OfdmaPreEqChart"></canvas>
                 </div>

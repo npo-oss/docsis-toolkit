@@ -23,9 +23,9 @@ cmts: {}
 # cmts:
 #   cmts1.example.com:
 #     snmp_version: "3"
-#     security_level: "authPriv"
+#     security_level: "authPriv" # authPriv (default), authNoPriv, or noAuthNoPriv
 #     username: "snmp_user"
-#     auth_protocol: "SHA"
+#     auth_protocol: "SHA" # SHA (default) or MD5
 #     auth_password: "replace-me"
-#     priv_protocol: "AES"
+#     priv_protocol: "AES" # AES (default) or DES
 #     priv_password: "replace-me"

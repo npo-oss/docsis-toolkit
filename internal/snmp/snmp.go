@@ -35,16 +35,7 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig, maxRepOverri
 	case "2c":
 		snmp.Version = gosnmp.Version2c
 	case "3":
-		snmp.Version = gosnmp.Version3
-		snmp.SecurityModel = gosnmp.UserSecurityModel
-		snmp.MsgFlags = gosnmp.AuthPriv
-		snmp.SecurityParameters = &gosnmp.UsmSecurityParameters{
-			UserName:                 snmpConfig.Username,
-			AuthenticationProtocol:   getAuthProtocol(snmpConfig.AuthProtocol),
-			PrivacyProtocol:          getPrivProtocol(snmpConfig.PrivProtocol),
-			AuthenticationPassphrase: snmpConfig.AuthPassword,
-			PrivacyPassphrase:        snmpConfig.PrivPassword,
-		}
+		ApplySNMPv3(snmp, snmpConfig)
 	default:
 		return nil, fmt.Errorf("unsupported SNMP version: %s", snmpConfig.SNMPVersion)
 	}
@@ -68,6 +59,35 @@ func NewSNMPWriteClient(ip string, snmpConfig *config.DefaultSNMPConfig) (*gosnm
 		client.Community = snmpConfig.WriteCommunity
 	}
 	return client, err
+}
+
+// ApplySNMPv3 configures client for SNMPv3 from snmpConfig. security_level is authPriv
+// (default), authNoPriv or noAuthNoPriv; empty auth/priv protocols default to SHA and AES.
+func ApplySNMPv3(client *gosnmp.GoSNMP, snmpConfig *config.DefaultSNMPConfig) {
+	authProto, privProto := snmpConfig.AuthProtocol, snmpConfig.PrivProtocol
+	if authProto == "" {
+		authProto = "SHA"
+	}
+	if privProto == "" {
+		privProto = "AES"
+	}
+	usm := &gosnmp.UsmSecurityParameters{UserName: snmpConfig.Username, AuthenticationProtocol: gosnmp.NoAuth, PrivacyProtocol: gosnmp.NoPriv}
+	client.Version = gosnmp.Version3
+	client.SecurityModel = gosnmp.UserSecurityModel
+	client.SecurityParameters = usm
+	switch snmpConfig.SecurityLevel {
+	case "noAuthNoPriv":
+		client.MsgFlags = gosnmp.NoAuthNoPriv
+		return
+	case "authNoPriv":
+		client.MsgFlags = gosnmp.AuthNoPriv
+	default:
+		client.MsgFlags = gosnmp.AuthPriv
+		usm.PrivacyProtocol = getPrivProtocol(privProto)
+		usm.PrivacyPassphrase = snmpConfig.PrivPassword
+	}
+	usm.AuthenticationProtocol = getAuthProtocol(authProto)
+	usm.AuthenticationPassphrase = snmpConfig.AuthPassword
 }
 
 // Helper functions for SNMPv3 protocols

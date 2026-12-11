@@ -18,7 +18,7 @@ function fetchModemUsPreEq(modemId) {
                 .catch((error) => {
                     if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
                     console.error('Error fetching Upstream PreEq data:', error);
-                    modemUi.renderError(chartContainerId, 'Error fetching Upstream PreEq data. Please try again.');
+                    modemUi.renderError(chartContainerId, 'Error fetching Upstream PreEq data. Please try again.', error);
                 });
         })
         .catch((error) => {

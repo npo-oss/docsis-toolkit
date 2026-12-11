@@ -133,6 +133,7 @@ func Collector() {
 			if err := RetrieveCMTSIfTable(ctx, hostname, &cmtsConfig); err != nil {
 				cmtsLogger.Error("failed to retrieve ifTable", slog.Any("err", err))
 				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "if_table").Inc()
+				success = false
 			}
 			duration = time.Since(timer)
 			cmtsLogger.Debug("ifTable retrieved", slog.Duration("duration", duration))
@@ -143,6 +144,7 @@ func Collector() {
 			if err := RetrieveCMTSDsChannelTable(ctx, hostname, &cmtsConfig); err != nil {
 				cmtsLogger.Error("failed to retrieve DS channel table", slog.Any("err", err))
 				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "ds_channel_table").Inc()
+				success = false
 			}
 			duration = time.Since(timer)
 			cmtsLogger.Debug("ds channel table retrieved", slog.Duration("duration", duration))
@@ -153,6 +155,7 @@ func Collector() {
 			if err := RetrieveCMTSUsChannelTable(ctx, hostname, &cmtsConfig); err != nil {
 				cmtsLogger.Error("failed to retrieve US channel table", slog.Any("err", err))
 				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "us_channel_table").Inc()
+				success = false
 			}
 			duration = time.Since(timer)
 			cmtsLogger.Debug("us channel table retrieved", slog.Duration("duration", duration))
@@ -163,6 +166,7 @@ func Collector() {
 			if err := RetrieveCMTSChannelMapping(ctx, hostname, &cmtsConfig); err != nil {
 				cmtsLogger.Error("failed to retrieve channel mapping", slog.Any("err", err))
 				cmtsCollectorPhaseErrors.WithLabelValues(hostname, "channel_mapping").Inc()
+				success = false
 			}
 			duration = time.Since(timer)
 			cmtsLogger.Debug("channel mapping retrieved", slog.Duration("duration", duration))

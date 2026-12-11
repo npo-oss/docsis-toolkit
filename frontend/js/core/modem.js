@@ -61,9 +61,11 @@
   }
 
   // Replace a container with an error message (supports tables as well).
-  function renderError(target, text) {
+  // err (optional): its message, e.g. the backend's error text, is appended to text.
+  function renderError(target, text, err) {
     const el = getElement(target);
     if (!el) return;
+    if (text && err && err.message) text = `${text} (${err.message.trim()})`;
     el.classList.remove('position-relative');
     if (el.tagName === 'TABLE') {
       const tbody = el.tBodies[0] || el.appendChild(document.createElement('tbody'));
@@ -78,7 +80,13 @@
       tbody.appendChild(tr);
       return;
     }
-    el.innerHTML = text ? `<p class='text-danger'>${text}</p>` : '';
+    el.innerHTML = '';
+    if (text) {
+      const p = document.createElement('p');
+      p.className = 'text-danger';
+      p.textContent = text;
+      el.appendChild(p);
+    }
   }
 
   // Inject a centred loading state into a container while data loads.
@@ -152,7 +160,7 @@
           // Ignore aborted requests
           return;
         }
-        if (!silent && table) renderError(table, errorMessage);
+        if (!silent && table) renderError(table, errorMessage, err);
         throw err;
       });
   }

@@ -53,7 +53,7 @@ type OfdmaPreEqMeasurementData struct {
 	SubcarrierIndex int     `json:"i"`
 	AmplitudeDBmV   float64 `json:"a"`
 	Phase           float64 `json:"p"`
-	PhaseRaw        float64 `json:"p_raw,omitempty"`
+	PhaseRaw        float64 `json:"p_raw"`
 	Frequency       float64 `json:"f"` // Frequency in kHz for each SubcarrierIndex
 }
 

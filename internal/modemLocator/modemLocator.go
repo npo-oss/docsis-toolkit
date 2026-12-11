@@ -210,27 +210,8 @@ func newSNMPClientWithConfig(hostname string, config *config.DefaultSNMPConfig, 
 		Retries:   retries,
 	}
 
-	// Set SNMP version and security details if SNMPv3 is used
 	if config.SNMPVersion == "3" {
-		client.Version = gosnmp.Version3
-		client.SecurityModel = gosnmp.UserSecurityModel
-		client.MsgFlags = gosnmp.NoAuthNoPriv
-		client.SecurityParameters = &gosnmp.UsmSecurityParameters{
-			UserName: config.Username,
-		}
-
-		// Configure authentication and privacy settings if provided
-		if config.SecurityLevel == "authPriv" {
-			client.MsgFlags = gosnmp.AuthPriv
-			client.SecurityParameters.(*gosnmp.UsmSecurityParameters).AuthenticationProtocol = gosnmp.SHA
-			client.SecurityParameters.(*gosnmp.UsmSecurityParameters).AuthenticationPassphrase = config.AuthPassword
-			client.SecurityParameters.(*gosnmp.UsmSecurityParameters).PrivacyProtocol = gosnmp.AES
-			client.SecurityParameters.(*gosnmp.UsmSecurityParameters).PrivacyPassphrase = config.PrivPassword
-		} else if config.SecurityLevel == "authNoPriv" {
-			client.MsgFlags = gosnmp.AuthNoPriv
-			client.SecurityParameters.(*gosnmp.UsmSecurityParameters).AuthenticationProtocol = gosnmp.SHA
-			client.SecurityParameters.(*gosnmp.UsmSecurityParameters).AuthenticationPassphrase = config.AuthPassword
-		}
+		snmp.ApplySNMPv3(client, config)
 	}
 
 	err := client.Connect()

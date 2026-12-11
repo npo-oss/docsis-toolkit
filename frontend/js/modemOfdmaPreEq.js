@@ -18,6 +18,14 @@ function fetchModemOfdmaPreEq(modemId) {
                 .then((ofdmaPreEqData) => {
                     modemUi.ensureCanvas(ampPhaseContainer, "OfdmaPreEqChart");
                     createAmpPhaseChart(ofdmaPreEqData);
+                    const rawSwitch = document.getElementById('OfdmaRawPhase');
+                    if (rawSwitch) {
+                        document.getElementById('OfdmaRawPhaseSwitch').classList.remove('d-none');
+                        rawSwitch.onchange = () => {
+                            modemUi.ensureCanvas(ampPhaseContainer, "OfdmaPreEqChart");
+                            createAmpPhaseChart(ofdmaPreEqData);
+                        };
+                    }
                     // Right side ICFR
                     modemUi.ensureCanvas('OfdmaIcfrChartContainer', 'OfdmaIcfrChart');
                     createIcfrChart(ofdmaPreEqData);
@@ -42,7 +50,7 @@ function fetchModemOfdmaPreEq(modemId) {
                 .catch((error) => {
                     if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
                     console.error('Error fetching OFDMA PreEq data:', error);
-                    modemUi.renderError(ampPhaseContainer, 'Error fetching OFDMA PreEq data. Please try again.');
+                    modemUi.renderError(ampPhaseContainer, 'Error fetching OFDMA PreEq data. Please try again.', error);
                     modemUi.renderError(impulseContainer, '');
                     modemUi.renderError(gdContainer, '');
                 });
@@ -51,7 +59,7 @@ function fetchModemOfdmaPreEq(modemId) {
 }
 
 // Amplitude (dBmV) and de-rotated Phase (rad) vs Frequency (MHz)
-function createAmpPhaseChart(data, mode = 'processed') {
+function createAmpPhaseChart(data, mode = document.getElementById('OfdmaRawPhase')?.checked ? 'raw' : 'processed') {
     const canvas = document.getElementById("OfdmaPreEqChart");
     if (!canvas || !window.charts) return;
     const datasets = [];

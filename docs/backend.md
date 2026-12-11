@@ -50,7 +50,7 @@ SNMP settings used for direct modem queries:
 
 - `snmp_version` – `2c` or `3`.
 - `read_community`, `write_community` – SNMPv2c credentials.
-- `security_level`, `username`, `auth_protocol`, `auth_password`, `priv_protocol`, `priv_password` – SNMPv3 parameters.
+- `security_level`, `username`, `auth_protocol`, `auth_password`, `priv_protocol`, `priv_password` – SNMPv3 parameters. `security_level` is `authPriv` (default), `authNoPriv` or `noAuthNoPriv`; protocols default to SHA and AES. The collector, API and modem locator all read them the same way.
 
 ### `cmts`
 

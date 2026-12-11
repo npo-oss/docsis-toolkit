@@ -196,7 +196,8 @@ function fetchModemAtdmaPreEq(modemId) {
                     console.error("Error fetching ATDMA PreEq data:", error);
                     modemUi.renderError(
                         chartContainer,
-                        "Error fetching ATDMA PreEq data. Please try again."
+                        "Error fetching ATDMA PreEq data. Please try again.",
+                        error
                     );
                     modemUi.renderError(
                         icfrContainer,

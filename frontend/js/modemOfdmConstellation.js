@@ -17,7 +17,7 @@ function fetchModemOfdmConstellation(modemId) {
                 .catch((error) => {
                     if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
                     console.error("Error fetching OFDM Constellation Data:", error);
-                    modemUi.renderError(chartContainer, 'Error fetching OFDM Constellation Data. Please try again.');
+                    modemUi.renderError(chartContainer, 'Error fetching OFDM Constellation Data. Please try again.', error);
                 });
         })
         .catch((error) => {

@@ -89,6 +89,8 @@ cmts:                              # one entry per CMTS, keyed by lowercase host
     priv_password: "change-me"
 ```
 
+SNMPv3 is supported (`security_level`: `authPriv` by default, `authNoPriv` or `noAuthNoPriv`; protocols SHA/AES by default, MD5/DES optional) but untested: the maintainer's network is SNMPv2c only. It should work; reports either way are welcome.
+
 Restart the toolkit. The UI is available immediately while the collector polls each CMTS in the background. A banner shows until the first pass finishes, and `GET /api/status` reports `starting` until then and `ready` afterwards. Inventory from earlier runs stays available in the meantime.
 
 ### Looking up modems

@@ -66,7 +66,7 @@ function fetchFirmwareAndStatus(modemId) {
         .catch(err => {
             if (window.api && window.api.isAbort && window.api.isAbort(err)) return;
             console.error("Error fetching firmware:", err);
-            modemUi.renderError(firmwareTable, 'Error fetching firmware list. Please try again.');
+            modemUi.renderError(firmwareTable, 'Error fetching firmware list. Please try again.', err);
         });
 }
 
