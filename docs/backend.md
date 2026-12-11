@@ -8,7 +8,7 @@ This document explains the Go backend, the runtime lifecycle, and how the config
 2. Metrics and API exposure is now managed through Prometheus exporter-toolkit flags: `--web.listen-address`, `--web.read-timeout`, `--web.write-timeout`, `--web.config`, and `--web.config-metrics-only`. The listen flag overrides `docsis-toolkit.http-port` when provided; the metrics-only flag applies the exporter-toolkit configuration solely to `/metrics` while leaving API/Frontend traffic on the configured http-port (see Observability below).
 2. `config.LoadConfig` reads `config.yaml`, enabling optional debug logging.
 3. The SQLite database is initialised via `db.InitializeDB` and wrapped by `db.NewDBExt` for serialised writes.
-4. `collector.RunCollector()` launches in a goroutine. It runs the first collection pass immediately and then one every `cmts-discovery-interval`. The HTTP server does not wait for the first pass: `GET /api/status` reports `"state": "starting"` until it finishes or times out (90 s), then `"ready"`, and the web UI shows a banner in the meantime.
+4. `collector.RunCollector()` launches in a goroutine. It runs the first collection pass immediately and then one every `cmts-discovery-interval`. The HTTP server does not wait for the first pass: `GET /api/status` reports `"state": "starting"` until it finishes or times out (90 s), then `"ready"`, and the web UI shows a banner in the meantime. A pass that times out keeps running in the background; the next scheduled pass is skipped until it ends, so passes never overlap.
 5. If `docsis-toolkit.serve-frontend` is true, the static frontend under the provided path is served at `/`.
 6. When `docsis-toolkit.tftp-method` equals `internal`, the embedded TFTP server is started.
 7. Prometheus metrics are exposed at `/metrics` and API routers are mounted under `/api/modem/` and `/api/cmts/`.
@@ -37,6 +37,7 @@ This same pattern applies to CMTS endpoints: routers resolve configuration, SNMP
 - `modem-fw-tftp-server` – reserved for firmware downloads. The current API only lists firmware recommendations.
 - `http-port` – HTTP listen port (defaults to 80 when unset). Set to 0 to reuse the default or pick a high port when reverse-proxying.
 - `serve-frontend` – when true, static assets are served from the frontend directory. Disable when another service is handling UI duties.
+- `bulk-spectrum-concurrency` – default `0` (unlimited). Server-wide cap on concurrent captures from `POST /api/modem/bulk/spectrum`.
 - `firmware-update-enabled` – default `false`. Shows the firmware update controls in the web UI and enables `POST /api/modem/{id}/updateFW` (not implemented yet; returns 501).
 - `cmts-discovery-interval` – positive polling interval in seconds, default 60.
 - `cmts-discovery-cleanup-hours` – positive retention period for stale database entries in hours, default 10.
@@ -74,7 +75,7 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 
 - Path: `/api/modem/{modemID}/{function}`.
 - `modemID` may be an IP, hostname, or MAC address. MACs are reformatted according to DNS config.
-- Forward DNS resolution retries against the first configured nameserver.
+- Forward DNS resolution tries each configured nameserver in turn (2 s per lookup, up to 3 rounds). IPv6 nameserver addresses are supported.
 - Query parameters are sanitised per handler (`parseAndSanitizeQueryParams`).
 - Errors in resolution or handler execution return HTTP 5xx responses with descriptive messages.
 
@@ -102,6 +103,11 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
    - `last_segment_center_frequency_hz` must be greater than or equal to `first_segment_center_frequency_hz`.
    - `window_function` must be non-negative; `number_of_averages` and `num_bins_per_segment` must be greater than zero.
    - Unspecified parameters use the defaults above; supplied values act as per-request overrides only.
+
+#### POST `/api/modem/bulk/spectrum[?timeout=30&concurrency=N]`
+- Body: `{"modems": ["<mac|ip|hostname>", ...], "force_tftp": false, "setup": {…}}` with the same setup fields as the single spectrum endpoint.
+- Response: `{"results": [...], "errors": [{"modem_id", "reason", "error"}]}`. Every requested ID appears once, keyed by the ID the caller sent. `reason` is `offline` (CMTS reports 0.0.0.0), `unresolved`, `timeout` (no result within `timeout` seconds minus a 1 s margin) or `failed`. HTTP 206 when both lists are non-empty.
+- Limits: `concurrency` caps parallel captures for this request; `docsis-toolkit.bulk-spectrum-concurrency` caps them across all requests. Both default to unlimited.
 
 #### GET `/api/modem/{id}/rfchannel`
 - Response: `RfChannelResponse`, aggregating downstream/upstream channel state including power, SNR, modulation, and lock status.
@@ -258,8 +264,10 @@ Operational guidance:
 
 Alternate methods:
 
-- `local` – the application reads generated PNM data from `./pnm`.
-- `http` – files are downloaded from an external HTTP-accessible TFTP server.
+- `local` – the application reads generated PNM data from `./pnm` once the file size is unchanged on two consecutive 100 ms polls, i.e. for 200 ms (10 s limit).
+- `http` – files are downloaded into memory from `http://<tftp-server>/<filename>` (10 s per attempt, retried for up to 60 s, 32 MiB limit). Nothing is written to disk.
+
+Capture handlers open their SNMP session with `snmp.NewSNMPWriteClient`, which uses `write_community` for SNMPv1/v2c. `snmp.SNMPSet` returns an error when the device answers with a non-zero error status.
 
 ## Next documentation steps
 

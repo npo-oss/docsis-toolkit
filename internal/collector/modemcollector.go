@@ -6,11 +6,11 @@ import (
 	"sync"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/db"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/modem"
-	"docsis-toolkit/internal/snmp"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/modem"
+	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // CollectModemSysDescr iterates all known modems and stores sysDescr-derived fields.

@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/mib"
-	"docsis-toolkit/internal/snmp"
 	"github.com/gosnmp/gosnmp"
 	"github.com/maddyblue/go-dsp/fft"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/mib"
+	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // TapData holds parsed tap values for each tap in the pre-equalization data
@@ -169,22 +169,24 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 				continue
 			}
 
-			// Handle the SNMP response based on the OID
+			// Handle the SNMP response based on the OID. Missing instances come back as nil;
+			// the checked assertions below leave the zero value instead of panicking.
 			switch config.oid {
 			case fmt.Sprintf("%s.%d", mib.DocsIf3CmStatusUsTxPower, chId):
 				// Convert the transmit power value to dBmV and store it
-				txPower = float64(result.Variables[0].Value.(int)) / 10
+				raw, _ := result.Variables[0].Value.(int)
+				txPower = float64(raw) / 10
 				channelData.TxPower = txPower
 			case fmt.Sprintf("%s.%d", mib.DocsIf3CmStatusUsEqData, chId):
 				// Store the equalization data as a byte slice
-				eqData = result.Variables[0].Value.([]byte)
+				eqData, _ = result.Variables[0].Value.([]byte)
 			case fmt.Sprintf("%s.%d", mib.DocsIfUpChannelFrequency, chId):
 				// Store the channel frequency in Hz
-				channelFrequency = result.Variables[0].Value.(int)
+				channelFrequency, _ = result.Variables[0].Value.(int)
 				channelData.Frequency = channelFrequency
 			case fmt.Sprintf("%s.%d", mib.DocsIfUpChannelWidth, chId):
 				// Store the channel width in Hz
-				channelWidth = result.Variables[0].Value.(int)
+				channelWidth, _ = result.Variables[0].Value.(int)
 				channelData.Width = channelWidth
 			}
 		}

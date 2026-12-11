@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/mib"
-	"docsis-toolkit/internal/snmp"
-	"docsis-toolkit/internal/tftp"
 	"github.com/gosnmp/gosnmp"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/mib"
+	"github.com/npo-oss/docsis-toolkit/internal/snmp"
+	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 type ComplexPoint struct {
@@ -41,7 +41,7 @@ type ModemOfdmConstellationResponse struct {
 // ModemOfdmConst
 func ModemOfdmConstHandler(w http.ResponseWriter, r *http.Request, modemID string) {
 	// Initialize SNMP client
-	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
+	snmpClient, err := snmp.NewSNMPWriteClient(modemID, &config.Config.Default)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
 		return
@@ -56,8 +56,9 @@ func ModemOfdmConstHandler(w http.ResponseWriter, r *http.Request, modemID strin
 	}
 
 	// Check if the modem is ready (status should be 2)
-	if statusResponse.Variables[0].Value.(int) != 2 {
-		http.Error(w, "Modem not ready", http.StatusInternalServerError)
+	// A modem without PNM support answers noSuchObject (nil), so check the type instead of panicking.
+	if v, ok := statusResponse.Variables[0].Value.(int); !ok || v != 2 {
+		http.Error(w, fmt.Sprintf("PNM not supported or not ready (docsPnmCmCtlStatus=%v)", statusResponse.Variables[0].Value), http.StatusInternalServerError)
 		return
 	}
 

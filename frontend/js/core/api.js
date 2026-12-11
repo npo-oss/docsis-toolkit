@@ -96,17 +96,18 @@
     return request(`/api/cmts/modem-tree?${params.toString()}`, { method: 'GET' });
   };
 
-  // Bulk spectrum by modem IDs. Body is { modems: string[], force_tftp?: bool, setup?: {...}, timeout_ms?, concurrency? }
-  // opts: { timeoutSec, forceTFTP, concurrency }
+  // Bulk spectrum by modem IDs. Body is { modems: string[], force_tftp?: bool, setup?: {...} }.
+  // Response: { results: [...], errors: [{ modem_id, reason, error }] } covering every requested ID.
+  // opts: { timeoutSec, forceTFTP, concurrency (per-request cap) }
   api.bulkSpectrum = (modems, setup = {}, opts = {}) => {
-    const timeoutSec = Number(opts.timeoutSec || 45);
+    const params = new URLSearchParams({ timeout: String(Number(opts.timeoutSec || 45)) });
+    if (opts.concurrency) params.set('concurrency', String(Number(opts.concurrency)));
     const body = {
       modems: Array.isArray(modems) ? modems : [],
       force_tftp: !!opts.forceTFTP,
       setup,
     };
-    if (opts.concurrency) body.concurrency = Number(opts.concurrency);
-    return request(`/api/modem/bulk/spectrum?timeout=${timeoutSec}`, {
+    return request(`/api/modem/bulk/spectrum?${params}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"docsis-toolkit/internal/collector"
+	"github.com/npo-oss/docsis-toolkit/internal/collector"
 )
 
 // StatusHandler reports whether the initial collection pass has finished.

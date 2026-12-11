@@ -79,6 +79,11 @@
     setPageQuery(setup);
   }
 
+  function setSummary(text) {
+    const el = $('rolloffSummary');
+    if (el) el.textContent = text || '';
+  }
+
   function setLoading(containerId, isLoading, message) {
     const container = $(containerId);
     if (!container) return;
@@ -1088,6 +1093,7 @@
   }
 
   async function fetchSpectraForDomain() {
+    setSummary('');
     if (window.api && typeof window.api.bumpScope === 'function') window.api.bumpScope();
     const hostname = $("rolloffCmtsSelect")?.value || '';
     const domain = $("rolloffDomainSelect")?.value || '';
@@ -1156,7 +1162,7 @@
           const idx = nextIndex++;
           if (idx >= idBatches.length) break;
           try {
-            batchResponses[idx] = await window.api.bulkSpectrum(idBatches[idx], s, { timeoutSec: 30, forceTFTP, concurrency: 1000 });
+            batchResponses[idx] = await window.api.bulkSpectrum(idBatches[idx], s, { timeoutSec: 30, forceTFTP });
           } catch (e) {
             batchResponses[idx] = null;
           }
@@ -1175,6 +1181,23 @@
           fulfilled.push({ id: item.modem_id, resp: item });
         }
       });
+      // Summary: every requested modem is either captured or listed in errors with a reason.
+      const reasons = {};
+      batchResponses.forEach((res, idx) => {
+        if (!res) { // whole batch failed (network/HTTP error)
+          reasons.failed = (reasons.failed || 0) + idBatches[idx].length;
+          return;
+        }
+        (Array.isArray(res.errors) ? res.errors : []).forEach((e) => {
+          const r = e && e.reason ? e.reason : 'failed';
+          reasons[r] = (reasons[r] || 0) + 1;
+        });
+      });
+      const summary = [`${fulfilled.length} of ${ids.length} modems captured`];
+      ['offline', 'unresolved', 'timeout', 'failed'].forEach((r) => {
+        if (reasons[r]) summary.push(`${reasons[r]} ${r === 'timeout' ? 'timed out' : r}`);
+      });
+      setSummary(summary.join(' · '));
       clearChart('rolloffChartContainer');
       clearChart('rolloffChart2Container');
       if (!fulfilled.length) {

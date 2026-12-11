@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/db"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/mib"
-	"docsis-toolkit/internal/modemLocator"
-	"docsis-toolkit/internal/snmp"
 	"github.com/gosnmp/gosnmp"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/mib"
+	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
+	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // ModemStatus holds all SNMP–derived fields.

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/config"
 
 	"github.com/pin/tftp"
 )

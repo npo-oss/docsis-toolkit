@@ -1,35 +1,36 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/db"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/modem"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/modem"
 )
 
 // Used for resolveModemAddress
 const (
 	dnsRetryCount    = 3                      // Number of DNS retry attempts
 	dnsRetryInterval = 100 * time.Millisecond // Interval between retries
+	dnsLookupTimeout = 2 * time.Second        // Per lookup, so a dead nameserver does not block failover
 )
 
 var macSanitizer = regexp.MustCompile(`[^0-9A-Fa-f]`)
+
+// The CMTS reports 0.0.0.0 for modems that are not (fully) online; SNMP to it would hit this host.
+var errModemOffline = errors.New("modem is not online (CMTS reports IP 0.0.0.0)")
 
 func normalizeMAC(modemID string) (string, error) {
 	clean := macSanitizer.ReplaceAllString(modemID, "")
@@ -105,6 +106,9 @@ func getModemAddress(modemID string) (string, error) {
 // resolveModemAddress attempts to resolve the modemID to an IP address with retries
 func resolveModemAddress(modemID string) (string, error) {
 	if ip := net.ParseIP(modemID); ip != nil {
+		if ip.IsUnspecified() {
+			return "", errModemOffline
+		}
 		return modemID, nil
 	}
 
@@ -125,6 +129,9 @@ func resolveModemAddress(modemID string) (string, error) {
 			if ip == "" {
 				return "", fmt.Errorf("no IP recorded for MAC %s", normalized)
 			}
+			if parsed := net.ParseIP(ip); parsed != nil && parsed.IsUnspecified() {
+				return "", fmt.Errorf("MAC %s: %w", normalized, errModemOffline)
+			}
 			return ip, nil
 		}
 	}
@@ -139,47 +146,36 @@ func resolveModemAddress(modemID string) (string, error) {
 		incDNSError("none")
 		return "", fmt.Errorf("no nameservers configured")
 	}
-	var (
-		nsIndex int
-		nsMu    sync.Mutex
-	)
-	// Use round-robin to select a nameserver.
-	nsMu.Lock()
-	selectedNameserver := nameservers[nsIndex%len(nameservers)]
-	nsIndex++
-	nsMu.Unlock()
-
-	// Create a custom DNS resolver with the selected nameserver
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			d := net.Dialer{}
-			return d.DialContext(ctx, network, fmt.Sprintf("%s:53", selectedNameserver))
-		},
-	}
-
-	// Perform DNS resolution with retries
-	var ip string
+	// Try every nameserver in turn, for up to dnsRetryCount rounds.
 	for attempt := 1; attempt <= dnsRetryCount; attempt++ {
-		attemptStart := time.Now()
-		ips, err := resolver.LookupIP(context.Background(), "ip", modemID)
-		if err == nil && len(ips) > 0 {
-			ip = ips[0].String()
-			observeDNSDuration(selectedNameserver, "success", time.Since(attemptStart))
-			break
+		for _, ns := range nameservers {
+			resolver := &net.Resolver{
+				PreferGo: true,
+				Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+					var d net.Dialer
+					return d.DialContext(ctx, network, net.JoinHostPort(ns, "53"))
+				},
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), dnsLookupTimeout)
+			start := time.Now()
+			ips, err := resolver.LookupIP(ctx, "ip", modemID)
+			cancel()
+			if err == nil && len(ips) > 0 {
+				observeDNSDuration(ns, "success", time.Since(start))
+				logger.Info("resolved modem address", slog.String("ip", ips[0].String()), slog.String("nameserver", ns))
+				return ips[0].String(), nil
+			}
+			observeDNSDuration(ns, "error", time.Since(start))
+			logger.Warn("dns resolution attempt failed", slog.Int("attempt", attempt), slog.String("nameserver", ns), slog.Any("err", err))
 		}
-		observeDNSDuration(selectedNameserver, "error", time.Since(attemptStart))
-
-		logger.Warn("dns resolution attempt failed", slog.Int("attempt", attempt), slog.String("nameserver", selectedNameserver), slog.Any("err", err))
 		if attempt < dnsRetryCount {
 			time.Sleep(dnsRetryInterval)
-		} else {
-			incDNSError(selectedNameserver)
-			return "", fmt.Errorf("DNS resolution failed for %s after %d attempts", modemID, dnsRetryCount)
 		}
 	}
-	logger.Info("resolved modem address", slog.String("ip", ip), slog.String("nameserver", selectedNameserver))
-	return ip, nil
+	for _, ns := range nameservers {
+		incDNSError(ns)
+	}
+	return "", fmt.Errorf("DNS resolution failed for %s after %d attempts on %d nameservers", modemID, dnsRetryCount, len(nameservers))
 }
 
 // ModemRouter directs requests to specific modem functions based on URL
@@ -193,38 +189,41 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 
 	// Bulk spectrum endpoint: POST /api/modem/bulk/spectrum
 	if pathParts[3] == "bulk" && len(pathParts) > 4 && pathParts[4] == "spectrum" && r.Method == http.MethodPost {
-		// --- Read and parse the incoming JSON body ---
-		var bulkReq modem.BulkRequest
-		if err := json.NewDecoder(r.Body).Decode(&bulkReq); err != nil {
+		var req modem.BulkRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
 			return
 		}
-
-		// --- Resolve each modem ID to IP/FQDN ---
-		resolved := make([]string, 0, len(bulkReq.Modems))
-		//var unresolved []string
-
-		for _, id := range bulkReq.Modems {
-			ip, err := resolveModemAddress(id)
-			if err != nil {
-				// possibly keep track of modems we couldn't resolve so the handler can report them
-				//unresolved = append(unresolved, id)
-				continue
-			}
-			resolved = append(resolved, ip)
-		}
-		bulkReq.Modems = resolved
-
-		// --- Rebuild the JSON request body with resolved addresses ---
-		buf := new(bytes.Buffer)
-		if err := json.NewEncoder(buf).Encode(bulkReq); err != nil {
-			http.Error(w, fmt.Sprintf("failed to encode modified request: %v", err), http.StatusInternalServerError)
+		if len(req.Modems) == 0 {
+			http.Error(w, "no modems provided", http.StatusBadRequest)
 			return
 		}
-		// Replace the original request body with the resolved one
-		r.Body = io.NopCloser(buf)
+		limit := 0
+		if v := r.URL.Query().Get("concurrency"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 {
+				http.Error(w, fmt.Sprintf("invalid concurrency: %q", v), http.StatusBadRequest)
+				return
+			}
+			limit = n
+		}
 
-		modem.ModemSpectrumBulkHandler(w, r)
+		// Every requested ID ends up in the response: unresolvable ones are reported here.
+		var targets []modem.BulkTarget
+		var unresolved []modem.BulkError
+		for _, id := range req.Modems {
+			addr, err := resolveModemAddress(id)
+			if err != nil {
+				reason := "unresolved"
+				if errors.Is(err, errModemOffline) {
+					reason = "offline"
+				}
+				unresolved = append(unresolved, modem.BulkError{ModemID: id, Reason: reason, Error: err.Error()})
+				continue
+			}
+			targets = append(targets, modem.BulkTarget{ID: id, Addr: addr})
+		}
+		modem.ModemSpectrumBulkHandler(w, r, req, targets, unresolved, limit)
 		return
 	}
 

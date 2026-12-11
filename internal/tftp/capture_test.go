@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/config"
 )
 
 type uploadFunc func(io.Writer) (int64, error)

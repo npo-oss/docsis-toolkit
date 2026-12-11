@@ -2,6 +2,7 @@ debug: false
 docsis-toolkit:
   http-port: 8080
   serve-frontend: true
+  bulk-spectrum-concurrency: 0 # Server-wide cap on concurrent bulk spectrum captures; 0 = unlimited.
   firmware-update-enabled: false # Experimental: shows firmware update controls; the update backend is not implemented yet.
   tftp-server: 192.0.2.10 # Replace with the address reachable from the modems.
   cmts-discovery-interval: 60

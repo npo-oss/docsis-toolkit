@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/mib"
-	"docsis-toolkit/internal/snmp"
-	"docsis-toolkit/internal/tftp"
 	"github.com/gosnmp/gosnmp"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/mib"
+	"github.com/npo-oss/docsis-toolkit/internal/snmp"
+	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 // SpectrumData represents a single data point with frequency and amplitude
@@ -74,10 +74,30 @@ type BulkResult struct {
 	SpectrumAnalysisData []SpectrumAnalysisData `json:"spectrum_analysis_data"`
 }
 
-// BulkError describes a single modem failure
+// BulkError describes a single modem failure.
+// Reason is "offline", "unresolved", "timeout" or "failed".
 type BulkError struct {
 	ModemID string `json:"modem_id"`
+	Reason  string `json:"reason"`
 	Error   string `json:"error"`
+}
+
+// BulkTarget is a requested modem ID and the address it resolved to.
+type BulkTarget struct {
+	ID   string
+	Addr string
+}
+
+// bulkSlots caps concurrent bulk captures across all requests; nil means unlimited.
+var bulkSlots chan struct{}
+
+// SetBulkConcurrency sets the server-wide bulk capture limit (docsis-toolkit.bulk-spectrum-concurrency).
+// Call once at startup; n <= 0 means unlimited.
+func SetBulkConcurrency(n int) {
+	bulkSlots = nil
+	if n > 0 {
+		bulkSlots = make(chan struct{}, n)
+	}
 }
 
 // BulkResponse is the final JSON returned to the client
@@ -90,7 +110,7 @@ type BulkResponse struct {
 func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string, forcetftp bool, setup SpectrumSetup) {
 	logger := logging.Logger().With(slog.String("modem_id", modemID))
 
-	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
+	snmpClient, err := snmp.NewSNMPWriteClient(modemID, &config.Config.Default)
 	if err != nil {
 		logger.Error("SNMP connect failed", slog.Any("err", err))
 		http.Error(w, fmt.Sprintf("SNMP connect failed: %v", err), http.StatusInternalServerError)
@@ -115,10 +135,11 @@ func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string
 	}
 }
 
-// ModemSpectrumBulkHandler handles POST /api/modem/bulk/spectrum requests.
-// It accepts JSON of the form:
-// { "modems": ["id1","id2",...], "force_tftp": false, "setup": {..}}
-func ModemSpectrumBulkHandler(w http.ResponseWriter, r *http.Request) {
+// ModemSpectrumBulkHandler captures spectra for the resolved targets of a POST /api/modem/bulk/spectrum
+// request. Every requested modem appears in the response: in results, or in errors with a reason
+// (unresolved ones are passed in, unfinished ones are reported as "timeout").
+// limit > 0 caps concurrent captures for this request, on top of the server-wide SetBulkConcurrency limit.
+func ModemSpectrumBulkHandler(w http.ResponseWriter, r *http.Request, req BulkRequest, targets []BulkTarget, unresolved []BulkError, limit int) {
 	logger := logging.Logger()
 	timeoutSec := 30
 	if t := r.URL.Query().Get("timeout"); t != "" {
@@ -127,39 +148,57 @@ func ModemSpectrumBulkHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	total := time.Duration(timeoutSec) * time.Second
-	// Safty margin
-	margin := 1 * time.Second
-	if total > margin {
-		total -= margin
-	}
-	if total < 1*time.Second {
-		total = 1 * time.Second
+	// Safety margin so the response is sent before the client gives up.
+	if total > 2*time.Second {
+		total -= time.Second
 	}
 	softTimeout := time.NewTimer(total)
 	defer softTimeout.Stop()
 
-	// --- Decode request body ---
-	var req BulkRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
-		return
+	var reqSlots chan struct{}
+	if limit > 0 {
+		reqSlots = make(chan struct{}, limit)
 	}
-	if len(req.Modems) == 0 {
-		http.Error(w, "no modems provided", http.StatusBadRequest)
-		return
+	// acquire waits for a free slot, or gives up once the response has been sent.
+	acquire := func(slots chan struct{}) bool {
+		if slots == nil {
+			return true
+		}
+		select {
+		case slots <- struct{}{}:
+			return true
+		case <-r.Context().Done():
+			return false
+		}
+	}
+	release := func(slots chan struct{}) {
+		if slots != nil {
+			<-slots
+		}
 	}
 
-	resultsCh := make(chan BulkResult, len(req.Modems))
-	errorsCh := make(chan BulkError, len(req.Modems))
+	type outcome struct {
+		idx    int
+		result *BulkResult
+		err    *BulkError
+	}
+	out := make(chan outcome, len(targets))
 
-	for _, modemID := range req.Modems {
-		go func(id string) {
-			snmpClient, err := snmp.NewSNMPClient(id, &config.Config.Default)
+	for i, t := range targets {
+		go func() {
+			if !acquire(reqSlots) {
+				return
+			}
+			defer release(reqSlots)
+			if !acquire(bulkSlots) {
+				return
+			}
+			defer release(bulkSlots)
+
+			fail := func(msg string) { out <- outcome{idx: i, err: &BulkError{ModemID: t.ID, Reason: "failed", Error: msg}} }
+			snmpClient, err := snmp.NewSNMPWriteClient(t.Addr, &config.Config.Default)
 			if err != nil {
-				select {
-				case errorsCh <- BulkError{ModemID: id, Error: fmt.Sprintf("SNMP connect failed: %v", err)}:
-				default: // do not block if buffer is full
-				}
+				fail(fmt.Sprintf("SNMP connect failed: %v", err))
 				return
 			}
 			snmpClient.Retries = 1
@@ -168,61 +207,48 @@ func ModemSpectrumBulkHandler(w http.ResponseWriter, r *http.Request) {
 			snmpClient.MaxRepetitions = 1
 			defer snmpClient.Conn.Close()
 
-			result, err := GetSpectrumData(snmpClient, id, req.ForceTFTP, req.Setup)
+			result, err := GetSpectrumData(snmpClient, t.Addr, req.ForceTFTP, req.Setup)
 			if err != nil {
-				select {
-				case errorsCh <- BulkError{ModemID: id, Error: err.Error()}:
-				default:
-				}
+				fail(err.Error())
 				return
 			}
-			select {
-			case resultsCh <- BulkResult{
-				ModemID:              id,
-				SpectrumAnalysisData: []SpectrumAnalysisData{result},
-			}:
-			default:
-			}
-		}(modemID)
+			out <- outcome{idx: i, result: &BulkResult{ModemID: t.ID, SpectrumAnalysisData: []SpectrumAnalysisData{result}}}
+		}()
 	}
 
-	// Wait for all workers OR until the global context times out
-	var resp BulkResponse
-	expected := len(req.Modems)
+	resp := BulkResponse{Results: []BulkResult{}, Errors: append([]BulkError{}, unresolved...)}
+	done := make([]bool, len(targets))
 	collected := 0
-
 CollectLoop:
-	for {
+	for collected < len(targets) {
 		select {
-		case r := <-resultsCh:
-			resp.Results = append(resp.Results, r)
+		case o := <-out:
+			done[o.idx] = true
 			collected++
-			if collected == expected {
-				break CollectLoop
-			}
-		case e := <-errorsCh:
-			resp.Errors = append(resp.Errors, e)
-			collected++
-			if collected == expected {
-				break CollectLoop
+			if o.result != nil {
+				resp.Results = append(resp.Results, *o.result)
+			} else {
+				resp.Errors = append(resp.Errors, *o.err)
 			}
 		case <-softTimeout.C:
+			for i, t := range targets {
+				if !done[i] {
+					resp.Errors = append(resp.Errors, BulkError{ModemID: t.ID, Reason: "timeout", Error: fmt.Sprintf("no result within %s", total)})
+				}
+			}
 			logger.Warn("bulk spectrum request soft-timeout reached (responding early)",
-				slog.Int("requested_modems", expected),
+				slog.Int("requested_modems", len(req.Modems)),
 				slog.Int("completed", len(resp.Results)),
-				slog.Int("errors", len(resp.Errors)),
-				slog.Int("pending", expected-collected))
+				slog.Int("pending", len(targets)-collected))
 			break CollectLoop
 		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	// Optional: if some failed but some succeeded you might choose to return 206
 	if len(resp.Results) > 0 && len(resp.Errors) > 0 {
-		w.WriteHeader(http.StatusPartialContent) // 206
+		w.WriteHeader(http.StatusPartialContent)
 	}
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		http.Error(w, fmt.Sprintf("failed to encode response: %v", err), http.StatusInternalServerError)
 		logger.Error("failed to encode bulk spectrum response", slog.Any("err", err))
 	}
 }

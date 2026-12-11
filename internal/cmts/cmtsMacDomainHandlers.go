@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
 )
 
 type MacDomain struct {

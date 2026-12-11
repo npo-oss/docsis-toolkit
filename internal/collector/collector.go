@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 )
 
 const collectorTimeout = 90 * time.Second
@@ -17,6 +17,7 @@ var (
 	processStart   = time.Now()
 	firstPassDone  atomic.Bool
 	lastCollection atomic.Int64 // Unix nanoseconds of the last completed pass; 0 if none.
+	passRunning    atomic.Bool  // Set while a pass runs, including one that outlived its timeout.
 )
 
 // Status describes collector progress for the /api/status endpoint.
@@ -56,11 +57,17 @@ func CollectorWithTimeout(timeout time.Duration) {
 }
 
 // runPass runs pass with a timeout and records the result for GetStatus.
+// A pass that times out keeps running; until it ends, later calls are skipped so passes never overlap.
 func runPass(timeout time.Duration, pass func()) {
+	if !passRunning.CompareAndSwap(false, true) {
+		logging.Logger().Warn("previous collection pass still running; skipping this one")
+		return
+	}
 	done := make(chan struct{})
 
 	go func() {
 		pass()
+		passRunning.Store(false)
 		close(done)
 	}()
 

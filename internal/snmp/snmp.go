@@ -5,10 +5,10 @@ import (
 	"log/slog"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/mib"
 	"github.com/gosnmp/gosnmp"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/mib"
 )
 
 // NewSNMPClient initializes and returns an SNMP client based on the provided configuration
@@ -60,6 +60,16 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig, maxRepOverri
 	return snmp, nil
 }
 
+// NewSNMPWriteClient is NewSNMPClient for sessions that send SETs: SNMPv1/v2c use
+// write_community (falling back to read_community when it is empty).
+func NewSNMPWriteClient(ip string, snmpConfig *config.DefaultSNMPConfig) (*gosnmp.GoSNMP, error) {
+	client, err := NewSNMPClient(ip, snmpConfig)
+	if err == nil && snmpConfig.WriteCommunity != "" {
+		client.Community = snmpConfig.WriteCommunity
+	}
+	return client, err
+}
+
 // Helper functions for SNMPv3 protocols
 func getAuthProtocol(protocol string) gosnmp.SnmpV3AuthProtocol {
 	switch protocol {
@@ -97,18 +107,15 @@ func SNMPSet(snmp *gosnmp.GoSNMP, oid string, value interface{}, valueType gosnm
 	// Send SNMP SET request
 	start := time.Now()
 	result, err := snmp.Set([]gosnmp.SnmpPDU{pdu})
+	if err == nil && result.Error != gosnmp.NoError {
+		err = fmt.Errorf("device rejected SET: %s", result.Error)
+	}
+	observeSNMPOperation("set", err, start)
 	if err != nil {
 		logging.Logger().Error("snmp set failed", slog.String("oid", namedOID), slog.Any("err", err))
-		observeSNMPOperation("set", err, start)
 		return err
 	}
-
-	// Log the response and success
-	if result != nil && len(result.Variables) > 0 {
-		config.LogDebug("SNMP Set successful for OID %s: %v", namedOID, result.Variables[0].Value)
-		observeSNMPOperation("set", nil, start)
-	}
-
+	config.LogDebug("SNMP Set successful for OID %s", namedOID)
 	return nil
 }
 

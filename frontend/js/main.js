@@ -414,6 +414,7 @@ const PAGE_CONFIG = {
         <div class="d-flex justify-content-end align-items-center mt-2 mb-2">
             <button type="button" class="btn btn-sm btn-outline-primary" id="rolloffRedraw">Redraw Graph</button>
         </div>
+        <div class="small text-muted mt-1" id="rolloffSummary" role="status"></div>
         <div class="chart-container" id="rolloffRangerContainer"></div>
         <div class="mt-2 chart-container" id="rolloffChartContainer">
             <canvas id="rolloffChart"></canvas>

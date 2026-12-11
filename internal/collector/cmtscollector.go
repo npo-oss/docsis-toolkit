@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/db"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/mib"
-	"docsis-toolkit/internal/snmp"
 	"github.com/gosnmp/gosnmp"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/mib"
+	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // CMTSModem represents a modem's MAC, IP address, and Mac-Domain Interface.
@@ -82,7 +82,11 @@ func RetrieveCMTSModemList(hostname string, cmtsConfig *config.DefaultSNMPConfig
 	for _, pdu := range ipResults {
 		index := strings.TrimPrefix(pdu.Name, mib.DocsIfCmtsCmStatusIpAddress+".")
 		if mac, exists := macToIdx[index]; exists {
-			ip := pdu.Value.(string)
+			ip, ok := pdu.Value.(string)
+			if !ok { // a panic here would take down the whole process (collector goroutine)
+				logger.Warn("unexpected cm ip value", slog.String("cmid", index), slog.Any("value", pdu.Value))
+				continue
+			}
 
 			// Convert CM ID to uint64
 			cmID, err := strconv.ParseUint(index, 10, 64)

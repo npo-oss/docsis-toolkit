@@ -15,12 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/api"
-	"docsis-toolkit/internal/collector"
-	"docsis-toolkit/internal/db"
-	"docsis-toolkit/internal/logging"
-	"docsis-toolkit/internal/tftp"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/api"
+	"github.com/npo-oss/docsis-toolkit/internal/collector"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/modem"
+	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	toolkitweb "github.com/prometheus/exporter-toolkit/web"
 )
@@ -63,7 +64,7 @@ func main() {
 	webListenAddress := flag.String("web.listen-address", "", "Address to listen on for HTTP endpoints (overrides config http-port when set)")
 	webConfigFile := flag.String("web.config", "", "Path to exporter-toolkit web configuration file")
 	webReadTimeout := flag.Duration("web.read-timeout", 30*time.Second, "HTTP server read timeout")
-	webWriteTimeout := flag.Duration("web.write-timeout", 30*time.Second, "HTTP server write timeout")
+	webWriteTimeout := flag.Duration("web.write-timeout", 5*time.Minute, "HTTP server write timeout (PNM captures can take minutes)")
 	webConfigMetricsOnly := flag.Bool("web.config-metrics-only", false, "Apply exporter-toolkit web configuration to the /metrics endpoint only")
 	flag.Parse()
 
@@ -87,6 +88,8 @@ func main() {
 	// Create an instance of SQLC-generated Queries
 	dbExt = db.NewDBExt(database)
 	db.StartMetricsReporter(dbPath, time.Minute)
+
+	modem.SetBulkConcurrency(config.Config.DocsisToolkit.BulkSpectrumConcurrency)
 
 	// Collect in the background (first pass runs immediately) so the HTTP server starts
 	// without waiting for it. /api/status reports "starting" until the first pass ends.
@@ -174,8 +177,8 @@ func main() {
 	}
 	// Handle API requests with metrics instrumentation (method-specific to avoid mux conflicts)
 	mux.Handle("GET /api/status", api.InstrumentHandler("status", http.HandlerFunc(api.StatusHandler)))
-	mux.Handle("/api/modem/", api.InstrumentHandler("modem", gzipMiddleware(http.HandlerFunc(api.ModemRouter))))
-	mux.Handle("/api/cmts/", api.InstrumentHandler("cmts", gzipMiddleware(http.StripPrefix("/api/cmts", api.CMTSRouter()))))
+	mux.Handle("/api/modem/", api.InstrumentHandler("modem", api.SameOriginOnly(gzipMiddleware(http.HandlerFunc(api.ModemRouter)))))
+	mux.Handle("/api/cmts/", api.InstrumentHandler("cmts", api.SameOriginOnly(gzipMiddleware(http.StripPrefix("/api/cmts", api.CMTSRouter())))))
 	if !config.Config.DocsisToolkit.ServeFrontend {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)

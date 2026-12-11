@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"docsis-toolkit/config"
-	"docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/db"
 )
 
 // CMTSModemTreeHandler returns modems grouped by CMTS hostname and mac-domain.

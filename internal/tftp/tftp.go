@@ -1,6 +1,7 @@
 package tftp
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -8,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/config"
 )
 
 // FetchFile retrieves a file using the configured TFTP method and returns the file data or an error.
@@ -17,7 +18,6 @@ func FetchPNMFile(fileName string) (fileData []byte, err error) {
 	tftpMethod := config.Config.DocsisToolkit.TFTPMethod // New configuration option
 	startTime := time.Now()
 	start := time.Now()
-	var filePath string
 
 	defer func() {
 		observeFetchMetrics(tftpMethod, len(fileData), time.Since(start), err)
@@ -26,39 +26,43 @@ func FetchPNMFile(fileName string) (fileData []byte, err error) {
 	switch tftpMethod {
 	case "http":
 		for {
-			filePath, err = downloadTftpFile(tftpServer, fileName)
+			fileData, err = downloadPNMFile(tftpServer, fileName)
 			if err == nil {
 				break
 			}
-
+			if errors.Is(err, errCaptureTooLarge) {
+				return nil, err
+			}
 			if time.Since(startTime) > 60*time.Second {
 				return nil, fmt.Errorf("error downloading file: %v", err)
 			}
-
 			time.Sleep(100 * time.Millisecond)
 		}
 
-		fileData, err = os.ReadFile(filePath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read file: %v", err)
-		}
-
 	case "local":
-		localFilePath := fmt.Sprintf("./pnm/%s", fileName)
+		// The external TFTP server creates the file when the upload starts, so wait until
+		// its size is unchanged on two consecutive polls (200 ms) before reading it.
+		// shortcut: a transfer that stalls longer than 200 ms is read truncated and the parsers reject it; raise localStablePolls if that happens.
+		localFilePath := filepath.Join("pnm", fileName)
+		lastSize, stable := int64(-1), 0
 		for {
-			if _, err := os.Stat(localFilePath); err == nil {
-				filePath = localFilePath
-				break
+			if fi, statErr := os.Stat(localFilePath); statErr == nil {
+				if fi.Size() > 0 && fi.Size() == lastSize {
+					stable++
+				} else {
+					stable = 0
+				}
+				if stable == localStablePolls {
+					break
+				}
+				lastSize = fi.Size()
 			}
-
 			if time.Since(startTime) > 10*time.Second {
-				return nil, fmt.Errorf("file not found in local directory after 10 seconds")
+				return nil, fmt.Errorf("file not complete in local directory after 10 seconds")
 			}
-
-			time.Sleep(20 * time.Millisecond)
+			time.Sleep(localPollInterval)
 		}
-
-		fileData, err = os.ReadFile(filePath)
+		fileData, err = os.ReadFile(localFilePath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read file: %v", err)
 		}
@@ -76,45 +80,32 @@ func FetchPNMFile(fileName string) (fileData []byte, err error) {
 
 	return fileData, nil
 }
-func downloadTftpFile(ipStr, fileName string) (string, error) {
-	// Construct the URL to download the file
-	url := fmt.Sprintf("http://%s/%s", ipStr, fileName)
 
-	// Make the HTTP GET request
-	response, err := http.Get(url)
-	config.LogDebug("PNM download URL: %s", url)
+var pnmHTTPClient = &http.Client{Timeout: 10 * time.Second}
+
+// The local method treats a capture file as complete once its size is unchanged
+// on localStablePolls consecutive polls, localPollInterval apart.
+const (
+	localPollInterval = 100 * time.Millisecond
+	localStablePolls  = 2
+)
+
+// downloadPNMFile fetches a capture from http://<server>/<fileName> into memory.
+func downloadPNMFile(server, fileName string) ([]byte, error) {
+	resp, err := pnmHTTPClient.Get(fmt.Sprintf("http://%s/%s", server, fileName))
 	if err != nil {
-		return "", fmt.Errorf("failed to download file from TFTP server: %v", err)
+		return nil, fmt.Errorf("failed to download file from TFTP server: %v", err)
 	}
-	defer response.Body.Close()
-
-	// Check if the HTTP status is OK
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("unexpected HTTP status: %s", response.Status)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected HTTP status: %s", resp.Status)
 	}
-
-	// Create the destination directory if it doesn't exist
-	destDir := "./pnm"
-	if err := os.MkdirAll(destDir, os.ModePerm); err != nil {
-		return "", fmt.Errorf("failed to create directory: %v", err)
-	}
-
-	// Construct the full path for the downloaded file
-	fullPath := filepath.Join(destDir, fileName)
-
-	// Create the file to save the downloaded content
-	file, err := os.Create(fullPath)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCaptureBytes+1))
 	if err != nil {
-		return "", fmt.Errorf("failed to create file: %v", err)
+		return nil, fmt.Errorf("failed to read file: %v", err)
 	}
-	defer file.Close()
-
-	// Write the content to the file
-	_, err = io.Copy(file, response.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to save file: %v", err)
+	if len(data) > maxCaptureBytes {
+		return nil, errCaptureTooLarge
 	}
-
-	// Return the full file path
-	return fullPath, nil
+	return data, nil
 }

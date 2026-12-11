@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"gopkg.in/yaml.v2"
 )
 
@@ -21,11 +21,13 @@ type DefaultServerConfig struct {
 	ServeFrontend     bool     `yaml:"serve-frontend"`
 	// FirmwareUpdateEnabled shows the firmware update controls in the web UI and
 	// accepts update requests. Disabled by default; the update backend is not implemented yet.
-	FirmwareUpdateEnabled bool   `yaml:"firmware-update-enabled"`
-	CMTSDiscoveryInterval int    `yaml:"cmts-discovery-interval"`
-	CMTSDiscoveryCleanup  int    `yaml:"cmts-discovery-cleanup-hours"`
-	CMMacDiscoveryMethod  string `yaml:"cm-mac-discovery-method"` // "dns" or "db"
-	CMMacDiscoveryDNS     struct {
+	FirmwareUpdateEnabled bool `yaml:"firmware-update-enabled"`
+	// BulkSpectrumConcurrency caps concurrent bulk spectrum captures server-wide; 0 means unlimited.
+	BulkSpectrumConcurrency int    `yaml:"bulk-spectrum-concurrency"`
+	CMTSDiscoveryInterval   int    `yaml:"cmts-discovery-interval"`
+	CMTSDiscoveryCleanup    int    `yaml:"cmts-discovery-cleanup-hours"`
+	CMMacDiscoveryMethod    string `yaml:"cm-mac-discovery-method"` // "dns" or "db"
+	CMMacDiscoveryDNS       struct {
 		DNSPrefix    string `yaml:"dns-prefix"`
 		DNSSuffix    string `yaml:"dns-suffix"`
 		DNSMacFormat string `yaml:"dns-mac-format"`

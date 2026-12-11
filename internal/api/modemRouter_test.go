@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/config"
 )
 
 func TestModemRouterFirmwareUpdateToggle(t *testing.T) {

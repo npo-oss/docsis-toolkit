@@ -1,4 +1,4 @@
-module docsis-toolkit
+module github.com/npo-oss/docsis-toolkit
 
 go 1.27.5
 

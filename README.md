@@ -24,7 +24,7 @@ Both options below start the UI with an empty CMTS list, so you can look around 
 ### Option A: Docker
 
 ```bash
-git clone <repository-url> docsis-toolkit && cd docsis-toolkit
+git clone https://github.com/npo-oss/docsis-toolkit.git && cd docsis-toolkit
 cp config.yaml.example config.yaml
 docker build -t docsis-toolkit .
 docker run --rm \
@@ -139,7 +139,8 @@ The full field reference is in [docs/backend.md](docs/backend.md#configuration-r
 | `--web.listen-address` | | Listen address, for example `127.0.0.1:8080`. Overrides `http-port`. |
 | `--web.config` | | [exporter-toolkit web config](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md) for TLS and basic auth. See `web-config.example.yml`. |
 | `--web.config-metrics-only` | `false` | Apply `--web.config` to `/metrics` only, on a separate listener (default port 9090). The UI and API stay on plain HTTP. |
-| `--web.read-timeout`, `--web.write-timeout` | `30s` | HTTP server timeouts. |
+| `--web.read-timeout` | `30s` | HTTP server read timeout. |
+| `--web.write-timeout` | `5m` | HTTP server write timeout. Keep it longer than your slowest PNM capture. |
 
 Set `debug: true` in the config or `DEBUG=true` in the environment for verbose logging.
 
@@ -172,7 +173,7 @@ curl -s "http://localhost:8080/api/cmts/modem-tree?cmts=cmts1.example.com"
 | `GET /api/modem/{id}/ofdmapreeq` | OFDMA upstream pre-EQ (PNM) |
 | `GET /api/modem/{id}/atdmapreeq` | ATDMA upstream pre-EQ (SNMP) |
 | `GET /api/modem/{id}/avaliableFW` | Firmware recommendations |
-| `POST /api/modem/bulk/spectrum` | Spectrum captures for many modems |
+| `POST /api/modem/bulk/spectrum` | Spectrum captures for many modems (`?timeout=`, `?concurrency=`); every modem is reported in `results` or `errors` |
 | `GET /api/cmts/cmtslist` | Configured CMTSs |
 | `GET /api/cmts/modem-tree` | Modems by CMTS and MAC domain (`?cmts=`, `&domain=`) |
 | `GET /api/cmts/{hostname}/status` | CMTS uptime and registration counts |
@@ -186,6 +187,7 @@ Parameters, response shapes and metric names are documented in [docs/backend.md]
 
 - Run the toolkit only on a trusted management network and limit access to authorized operators.
 - Any client that reaches the API can make the toolkit query a modem address of its choice. PNM endpoints send SNMP SET requests to start captures.
+- The API rejects requests a browser sends on behalf of another website (based on the `Sec-Fetch-Site` header), so links or images on other pages cannot trigger captures. Non-browser clients such as `curl` are not affected.
 - Use `--web.config` for TLS and basic auth, or put the toolkit behind an authenticating reverse proxy.
 - Keep `config.yaml` private, because it contains SNMP credentials.
 

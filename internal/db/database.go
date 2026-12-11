@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"docsis-toolkit/internal/logging"
+	"github.com/npo-oss/docsis-toolkit/internal/logging"
 
 	_ "github.com/mattn/go-sqlite3"
 )
