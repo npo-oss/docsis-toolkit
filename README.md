@@ -4,6 +4,10 @@ DOCSIS Toolkit is a self-hosted web UI and REST API for troubleshooting DOCSIS c
 
 It ships as a single Go binary with an embedded SQLite database and Prometheus metrics.
 
+![Rolloff Explorer, downstream spectrum, OFDM MER and OFDMA pre-equalization](docs/screenshots/overview.png)
+
+More in the [screenshots](docs/screenshots.md).
+
 > **Scope:** DOCSIS Toolkit is a tool for a trusted management network. The API has no authentication by default, accepts operator-supplied modem addresses, and can send SNMP SET requests to start captures. Read [Security](#security) before you deploy it.
 
 ## Features
