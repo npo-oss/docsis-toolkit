@@ -15,3 +15,7 @@ jobs:
       - run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
       - run: make test
       - run: make build
+      - run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: make sec

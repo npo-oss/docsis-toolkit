@@ -144,7 +144,7 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 			case int64:
 				return int(v), nil
 			case uint64:
-				return int(v), nil
+				return int(v), nil // #nosec G115 -- SNMP Counter64 metadata (channel IDs, frequencies) is far below 2^63
 			default:
 				return 0, fmt.Errorf("unexpected type")
 			}
@@ -197,6 +197,7 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 
 		// Enable file generation
 		enableOid := fmt.Sprintf("%s.%d", mib.DocsPnmCmUsPreEqFileEnable, ofdmaChId)
+		defer tftp.ExpectPNMFile(fileName)() // accept the upload even if it beats the SET reply
 		err = snmp.SNMPSet(snmpClient, enableOid, 1, gosnmp.Integer)
 		if err != nil {
 			http.Error(w, "Failed to enable file generation", http.StatusInternalServerError)
@@ -256,7 +257,7 @@ func parseOfdmaPreEq(byteData []byte, ofdmaTxPower float64) (OfdmaPreEqData, err
 	spacing := int(byteData[29])
 
 	payloadSize := binary.BigEndian.Uint32(byteData[30:headerSize])
-	if payloadSize%4 != 0 || uint64(payloadSize) > uint64(len(byteData)-headerSize) {
+	if payloadSize%4 != 0 || uint64(payloadSize) > uint64(len(byteData)-headerSize) { // #nosec G115 -- len(byteData) >= headerSize was checked above
 		return OfdmaPreEqData{}, fmt.Errorf("invalid OFDMA pre-EQ payload length")
 	}
 	lenEqu := int(payloadSize / 4)
@@ -265,10 +266,10 @@ func parseOfdmaPreEq(byteData []byte, ofdmaTxPower float64) (OfdmaPreEqData, err
 	fdImag := make([]float64, lenEqu)
 
 	for i := 0; i < lenEqu; i++ {
-		tempX := int16(binary.BigEndian.Uint16(byteData[34+i*4 : 36+i*4]))
+		tempX := int16(binary.BigEndian.Uint16(byteData[34+i*4 : 36+i*4])) // #nosec G115 -- intended: coefficients are signed 16-bit two's complement
 		x := float64(tempX) / math.Pow(2, 14)
 
-		tempY := int16(binary.BigEndian.Uint16(byteData[36+i*4 : 38+i*4]))
+		tempY := int16(binary.BigEndian.Uint16(byteData[36+i*4 : 38+i*4])) // #nosec G115 -- intended: coefficients are signed 16-bit two's complement
 		y := float64(tempY) / math.Pow(2, 14)
 
 		// Preserve original normalized coefficients for processing

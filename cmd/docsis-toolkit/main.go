@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -105,8 +106,11 @@ func main() {
 		assetHash := func(root, p string) string {
 			// normalise path and strip leading slash
 			rel := strings.TrimPrefix(p, "/")
+			if !fs.ValidPath(rel) { // rejects ".." elements; ServeMux already cleans paths, this keeps it explicit
+				return "0"
+			}
 			full := filepath.Join(root, rel)
-			f, err := os.Open(full)
+			f, err := os.Open(full) // #nosec G304 G703 -- rel passed fs.ValidPath above, so it stays inside the frontend root
 			if err != nil {
 				return "0"
 			}
@@ -157,7 +161,7 @@ func main() {
 			target := "/static/" + v + p
 			// discourage caching the redirect itself
 			w.Header().Set("Cache-Control", "no-cache")
-			http.Redirect(w, r, target, http.StatusFound)
+			http.Redirect(w, r, target, http.StatusFound) // #nosec G710 -- target always starts with /static/ on this host
 		})
 	}
 

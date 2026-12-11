@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"net"
 	"net/http"
 	"regexp"
@@ -132,25 +131,25 @@ func reverseDNSLookup(modemID string) (string, error) {
 		return "", fmt.Errorf("no nameservers configured")
 	}
 
-	// Randomly select a nameserver
-	rand.Seed(time.Now().UnixNano())
-	selectedNameserver := nameservers[rand.Intn(len(nameservers))]
-
-	// Create a custom DNS resolver
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			d := net.Dialer{}
-			return d.DialContext(ctx, network, fmt.Sprintf("%s:53", selectedNameserver))
-		},
+	// Try each nameserver in turn, like the forward lookup in internal/api.
+	var lastErr error
+	for _, ns := range nameservers {
+		resolver := &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, network, net.JoinHostPort(ns, "53"))
+			},
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		hostnames, err := resolver.LookupAddr(ctx, modemID)
+		cancel()
+		if err == nil && len(hostnames) > 0 {
+			return hostnames[0], nil
+		}
+		lastErr = err
 	}
-
-	// Perform the reverse DNS lookup
-	hostnames, err := resolver.LookupAddr(context.Background(), modemID)
-	if err != nil || len(hostnames) == 0 {
-		return "", fmt.Errorf("reverse DNS lookup failed for %s: %v", modemID, err)
-	}
-	return hostnames[0], nil
+	return "", fmt.Errorf("reverse DNS lookup failed for %s: %v", modemID, lastErr)
 }
 
 // extractMacFromHostname parses a MAC address from a reverse DNS hostname.

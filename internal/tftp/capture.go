@@ -84,11 +84,23 @@ func InitializeTFTPServer(externalIP string) error {
 	}
 }
 
-func (r *captureReceiver) wait(filename string, timeout time.Duration) ([]byte, error) {
-	config.LogDebug("Waiting for file %s with timeout %s", filename, timeout)
+// expect registers filename so its upload is accepted from now on, even before wait is called.
+// The returned func removes the registration if wait has not already done so.
+func (r *captureReceiver) expect(filename string) (release func()) {
 	wait := &captureWait{changed: sync.NewCond(&sync.Mutex{})}
 	r.waiting.Store(filename, wait)
-	defer r.waiting.Delete(filename)
+	return func() { r.waiting.CompareAndDelete(filename, wait) }
+}
+
+func (r *captureReceiver) wait(filename string, timeout time.Duration) ([]byte, error) {
+	config.LogDebug("Waiting for file %s with timeout %s", filename, timeout)
+	pending, ok := r.waiting.Load(filename)
+	if !ok {
+		r.expect(filename)
+		pending, _ = r.waiting.Load(filename)
+	}
+	wait := pending.(*captureWait)
+	defer r.waiting.CompareAndDelete(filename, wait)
 
 	timer := time.AfterFunc(timeout, func() {
 		wait.complete(nil, ErrTimeout)

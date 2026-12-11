@@ -42,7 +42,9 @@ func CollectModemSysDescr(ctx context.Context) {
 			if len(buf) == 0 {
 				return
 			}
-			_ = dbExt.BatchUpsertModemSysDescr(ctx, buf)
+			if err := dbExt.BatchUpsertModemSysDescr(ctx, buf); err != nil {
+				logger.Warn("failed to store modem sysDescr batch", slog.Int("modems", len(buf)), slog.Any("err", err))
+			}
 			buf = buf[:0]
 		}
 		ticker := time.NewTicker(500 * time.Millisecond)

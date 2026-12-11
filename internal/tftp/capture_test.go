@@ -124,3 +124,26 @@ func waitForCaptureRegistration(t *testing.T, receiver *captureReceiver, filenam
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestUploadBeforeWaitIsAccepted(t *testing.T) {
+	setMethod(t, "internal", "")
+	const filename = "early.pnm"
+
+	// The modem uploads before the handler reaches FetchPNMFile, e.g. while an SNMP reply is retried.
+	release := ExpectPNMFile(filename)
+	defer release()
+	if err := captures.receive(filename, strings.NewReader("early capture")); err != nil {
+		t.Fatalf("early upload rejected: %v", err)
+	}
+	data, err := FetchPNMFile(filename)
+	if err != nil || string(data) != "early capture" {
+		t.Fatalf("got %q, %v", data, err)
+	}
+
+	// An abandoned capture's registration is dropped again.
+	release2 := ExpectPNMFile("abandoned.pnm")
+	release2()
+	if err := captures.receive("abandoned.pnm", strings.NewReader("late")); err == nil {
+		t.Fatal("upload accepted after release")
+	}
+}

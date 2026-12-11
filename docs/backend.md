@@ -75,7 +75,7 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 
 - Path: `/api/modem/{modemID}/{function}`.
 - `modemID` may be an IP, hostname, or MAC address. MACs are reformatted according to DNS config.
-- Forward DNS resolution tries each configured nameserver in turn (2 s per lookup, up to 3 rounds). IPv6 nameserver addresses are supported.
+- Forward DNS resolution tries each configured nameserver in turn (2 s per lookup, up to 3 rounds); reverse lookups for the location endpoint try each nameserver once. IPv6 nameserver addresses are supported.
 - Query parameters are sanitised per handler (`parseAndSanitizeQueryParams`).
 - Errors in resolution or handler execution return HTTP 5xx responses with descriptive messages.
 
@@ -260,6 +260,7 @@ When `tftp-method` is `internal`:
 Operational guidance:
 - Open UDP/69 on the host or configure port forwarding so modems can send files back.
 - Ensure NAT rules preserve the source IP if you use it for auditing; the server trusts any host but only honours expected filenames.
+- Handlers call `tftp.ExpectPNMFile` before the SNMP SET that triggers an upload, so an upload that beats the SET reply (for example while the reply is retried) is still accepted.
 - The toolkit never writes PNM artefacts to disk when using the internal server; if you need archival copies, persist the returned byte slice in your handler extension.
 
 Alternate methods:

@@ -128,6 +128,7 @@ func ModemOfdmConstHandler(w http.ResponseWriter, r *http.Request, modemID strin
 
 		// Enable file generation
 		enableOid := fmt.Sprintf("%s.%d", mib.DocsPnmCmDsConstDispTrigEnable, ofdmChId)
+		defer tftp.ExpectPNMFile(fileName)() // accept the upload even if it beats the SET reply
 		err = snmp.SNMPSet(snmpClient, enableOid, 1, gosnmp.Integer)
 		if err != nil {
 			http.Error(w, "Failed to enable file generation", http.StatusInternalServerError)

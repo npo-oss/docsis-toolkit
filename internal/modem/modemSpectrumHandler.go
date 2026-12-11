@@ -316,6 +316,7 @@ func getSpectrumViaTFTP(snmpClient *gosnmp.GoSNMP, modemID string, setup Spectru
 	}
 	time.Sleep(2 * time.Second)
 
+	defer tftp.ExpectPNMFile(fileName)() // accept the upload even if it beats the SET reply
 	if err := snmp.SNMPSet(snmpClient, mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable, 1, gosnmp.Integer); err != nil {
 		return SpectrumAnalysisData{}, fmt.Errorf("failed to enable file export: %w", err)
 	}
@@ -365,8 +366,8 @@ func getSpectrumViaSNMP(snmpClient *gosnmp.GoSNMP, setup SpectrumSetup) (Spectru
 		FirstSegmentCenterFrequency: setup.FirstSegmentCenterFrequency,
 		LastSegmentCenterFrequency:  setup.LastSegmentCenterFrequency,
 		SegmentFrequencySpan:        setup.SegmentFrequencySpan,
-		NumBinsPerSegment:           uint16(setup.NumBinsPerSegment),
-		WindowFunction:              uint16(setup.WindowFunction),
+		NumBinsPerSegment:           uint16(setup.NumBinsPerSegment), // #nosec G115 -- echo of the request; the modem rejects SETs outside its MIB range (<= 2048)
+		WindowFunction:              uint16(setup.WindowFunction),    // #nosec G115 -- echo of the request; the modem rejects SETs outside its MIB range
 		BinAmplitudeData:            data,
 	}, nil
 }
@@ -468,7 +469,7 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 			if err != nil {
 				return nil, fmt.Errorf("invalid spectrum amplitude: %w", err)
 			}
-			amplitudeVec = append(amplitudeVec, int(int16(amplitude)))
+			amplitudeVec = append(amplitudeVec, int(int16(amplitude))) // #nosec G115 -- intended: amplitudes are signed 16-bit two's complement
 			i++
 		}
 	}
@@ -523,7 +524,7 @@ func ParseSpectrumAnalysisFile(data []byte) (SpectrumAnalysisData, error) {
 	// Step 4: Calculate precomputed values
 	numBinsPerSegment := int(header.NumBinsPerSegment)
 	if numBinsPerSegment < 2 || header.LengthOfSpectrumAnalysisData%2 != 0 ||
-		uint64(header.LengthOfSpectrumAnalysisData) > uint64(buffer.Len()) {
+		uint64(header.LengthOfSpectrumAnalysisData) > uint64(buffer.Len()) { // #nosec G115 -- Len() is never negative
 		return SpectrumAnalysisData{}, fmt.Errorf("invalid spectrum bins or payload length")
 	}
 	numBins := int(header.LengthOfSpectrumAnalysisData / 2) // 2 bytes per amplitude value

@@ -228,11 +228,11 @@ func RetrieveCMTSIfTable(ctx context.Context, hostname string, cmtsConfig *confi
 		// Use DBExt to store the ifTable entry.
 		if err := dbExt.InsertOrUpdateIfTable(ctx, db.InsertOrUpdateIfTableParams{
 			CmtsHostname: hostname,
-			Ifindex:      int64(ifIndex),
+			Ifindex:      int64(ifIndex), // #nosec G115 -- ifIndex is an SNMP Integer32 (< 2^31)
 			Ifname:       ifName,
 			Ifalias:      aliasValue,
 		}); err != nil {
-			logger.Warn("failed to store iftable entry", slog.Int64("ifindex", int64(ifIndex)), slog.String("ifname", ifName), slog.Any("err", err))
+			logger.Warn("failed to store iftable entry", slog.Int64("ifindex", int64(ifIndex)), slog.String("ifname", ifName), slog.Any("err", err)) // #nosec G115 -- ifIndex is an SNMP Integer32 (< 2^31)
 			cmtsCollectorDBErrors.WithLabelValues("if_table").Inc()
 		}
 	}
@@ -495,10 +495,10 @@ func SaveOrUpdateModem(ctx context.Context, cmtsName string, modem CMTSModem) er
 	dbExt := db.GetDBExt()
 	err := dbExt.InsertOrUpdateModem(ctx, db.InsertOrUpdateModemParams{
 		CmtsHostname:  cmtsName,
-		CmtsCmID:      int64(modem.CMTS_CMID),
+		CmtsCmID:      int64(modem.CMTS_CMID), // #nosec G115 -- CM index is an SNMP Integer32 (< 2^31)
 		CmMac:         modem.MacAddress,
 		CmIp:          modem.IpAddress,
-		CmtsMdIfIndex: int64(modem.CMTS_MdIfIndex),
+		CmtsMdIfIndex: int64(modem.CMTS_MdIfIndex), // #nosec G115 -- ifIndex is an SNMP Integer32 (< 2^31)
 	})
 	if err != nil {
 		config.LogDebug("Failed to save modem (CMTS: %s, MAC: %s): %v", cmtsName, modem.MacAddress, err)
@@ -518,8 +518,8 @@ func GetAllModems(ctx context.Context, cmtsName string) ([]CMTSModem, error) {
 	var modems []CMTSModem
 	for _, row := range rows {
 		modems = append(modems, CMTSModem{
-			CMTS_CMID:      uint64(row.CmtsCmID),
-			CMTS_MdIfIndex: uint64(row.CmtsMdIfIndex),
+			CMTS_CMID:      uint64(row.CmtsCmID),      // #nosec G115 -- stored from a non-negative SNMP index
+			CMTS_MdIfIndex: uint64(row.CmtsMdIfIndex), // #nosec G115 -- stored from a non-negative SNMP index
 			MacAddress:     row.CmMac,
 			IpAddress:      row.CmIp,
 		})

@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"io/ioutil"
 	"log/slog"
 	"os"
 	"strings"
@@ -70,7 +69,7 @@ type FirmwareEntry struct {
 var Config SNMPConfig
 
 func LoadConfig(filename string) error {
-	data, err := ioutil.ReadFile(filename)
+	data, err := os.ReadFile(filename) // #nosec G304 -- path comes from the -c flag, chosen by the operator
 	if err != nil {
 		return fmt.Errorf("error reading config file: %w", err)
 	}

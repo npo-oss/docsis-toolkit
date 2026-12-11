@@ -12,6 +12,17 @@ import (
 	"github.com/npo-oss/docsis-toolkit/config"
 )
 
+// ExpectPNMFile must be called before the SNMP SET that triggers an upload. With the internal
+// method it registers fileName so an upload that arrives before FetchPNMFile starts waiting is
+// not rejected. Call the returned func (usually via defer) to drop the registration if the
+// capture is abandoned. Other methods need no registration.
+func ExpectPNMFile(fileName string) (release func()) {
+	if config.Config.DocsisToolkit.TFTPMethod != "internal" {
+		return func() {}
+	}
+	return captures.expect(fileName)
+}
+
 // FetchFile retrieves a file using the configured TFTP method and returns the file data or an error.
 func FetchPNMFile(fileName string) (fileData []byte, err error) {
 	tftpServer := config.Config.DocsisToolkit.TFTPServer
@@ -62,7 +73,7 @@ func FetchPNMFile(fileName string) (fileData []byte, err error) {
 			}
 			time.Sleep(localPollInterval)
 		}
-		fileData, err = os.ReadFile(localFilePath)
+		fileData, err = os.ReadFile(localFilePath) // #nosec G304 -- file name is built by the toolkit from a validated IP and a timestamp
 		if err != nil {
 			return nil, fmt.Errorf("failed to read file: %v", err)
 		}

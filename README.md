@@ -199,6 +199,7 @@ Known limitations are tracked in the [release checklist](docs/release-checklist.
 make generate   # regenerate internal/db from schema.sql and queries.sql (sqlc)
 make test       # generate + go test ./...
 make build      # generate + build ./docsis-toolkit
+make sec        # gosec + govulncheck (install both first)
 go fmt ./...
 ```
 

@@ -2,7 +2,7 @@
 BINARY_NAME=docsis-toolkit
 BUILD_DIR=./cmd/docsis-toolkit
 
-.PHONY: all build generate clean run tidy test help
+.PHONY: all build generate clean run tidy test sec help
 
 # Default target
 all: build
@@ -30,6 +30,12 @@ tidy:
 test: generate
 	go test ./...
 
+# Security checks (gosec v2.30.0, govulncheck v1.11.0). Generated sqlc code is excluded;
+# remaining false positives carry a "#nosec <rule> -- reason" comment.
+sec: generate
+	gosec -quiet -exclude-generated ./...
+	govulncheck ./...
+
 # Help
 help:
 	@echo "Makefile commands:"
@@ -40,3 +46,4 @@ help:
 	@echo "  make run      - Build and run the application"
 	@echo "  make tidy     - Tidy up the dependencies"
 	@echo "  make test     - Run tests"
+	@echo "  make sec      - Run gosec and govulncheck"
