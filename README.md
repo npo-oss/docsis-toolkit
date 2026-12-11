@@ -19,7 +19,7 @@ It ships as a single Go binary with an embedded SQLite database and Prometheus m
 
 ## Quick start
 
-Both options below start the UI with an empty CMTS list, so you can look around before you connect real devices.
+All options below start the UI with an empty CMTS list, so you can look around before you connect real devices.
 
 ### Option A: Docker
 
@@ -40,7 +40,19 @@ Open <http://127.0.0.1:8080>.
 - With the `internal` TFTP method, also publish the TFTP port: `-p 69:69/udp`.
 - Match the container port to `docsis-toolkit.http-port` in your config.
 
-### Option B: Build from source
+### Option B: Release binary
+
+Download a Linux archive (amd64 or arm64) from [Releases](https://github.com/npo-oss/docsis-toolkit/releases): a tagged version, or `latest` for the newest build from `main`. The binary is statically linked and runs on any Linux distribution.
+
+```bash
+tar -xzf docsis-toolkit-<version>-linux-amd64.tar.gz && cd docsis-toolkit-<version>-linux-amd64
+cp config.yaml.example config.yaml
+./docsis-toolkit -c config.yaml -f frontend
+```
+
+The UI is at <http://localhost:8080>; the database is created in the working directory. With the `internal` TFTP method the binary needs permission to bind UDP port 69.
+
+### Option C: Build from source
 
 Requirements:
 
@@ -229,6 +241,7 @@ make generate   # regenerate internal/db from schema.sql and queries.sql (sqlc)
 make test       # generate + go test ./...
 make build      # generate + build ./docsis-toolkit
 make sec        # gosec + govulncheck (install both first)
+make release    # static Linux binary as used for release archives (needs a static libc)
 go fmt ./...
 ```
 
@@ -245,6 +258,8 @@ go fmt ./...
 | `docs/` | Backend reference |
 
 When you add or change a handler, update [docs/backend.md](docs/backend.md) as well.
+
+Releases: every push to `main` refreshes the `latest` pre-release. Pushing a tag such as `v1.0.0` publishes a release with generated notes and Linux amd64 and arm64 archives.
 
 Contributions are welcome. Open an issue to discuss larger changes. Include `go test ./...` results and, for RF or PNM changes, the device or fixture you validated against.
 

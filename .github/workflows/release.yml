@@ -1,0 +1,65 @@
+name: Release
+
+# Pushes to main refresh the rolling "latest" pre-release.
+# Pushing a tag like v1.2.0 creates a proper release with generated notes.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create draft release
+        run: |
+          if [ "$TAG" = latest ]; then
+            gh release delete latest --cleanup-tag --yes || true
+            gh release create latest --draft --prerelease --target "$GITHUB_SHA" \
+              --title "Latest build from main" \
+              --notes "Rolling build of ${GITHUB_SHA::7} from main. Not a stable release."
+          else
+            gh release create "$TAG" --draft --verify-tag --generate-notes --title "$TAG"
+          fi
+
+  build:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
+      - run: make test
+      - run: make release
+      - name: Package and upload
+        run: |
+          name="docsis-toolkit-$TAG-linux-${{ matrix.arch }}"
+          mkdir "$name"
+          cp -r docsis-toolkit frontend config.yaml.example web-config.example.yml LICENSE THIRD_PARTY_NOTICES.md README.md "$name"/
+          tar -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          gh release upload "$TAG" "$name.tar.gz" "$name.tar.gz.sha256" --clobber
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$TAG" --draft=false
