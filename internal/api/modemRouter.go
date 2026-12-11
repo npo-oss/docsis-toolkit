@@ -379,10 +379,5 @@ func parseAndSanitizeQueryParams(queryParams map[string][]string, function strin
 			return nil, fmt.Errorf("last_segment_center_frequency_hz must be >= first_segment_center_frequency_hz")
 		}
 	}
-	if function == "fwupdate" {
-		if _, ok := sanitized["fwString"]; !ok {
-			sanitized["fwString"] = ""
-		}
-	}
 	return sanitized, nil
 }

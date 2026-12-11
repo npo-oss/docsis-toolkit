@@ -4,15 +4,14 @@ This document explains the Go backend, the runtime lifecycle, and how the config
 
 ## Runtime lifecycle
 
-1. `cmd/docsis-toolkit/main.go` parses `-c`/`--config` and `-f`/`--frontend` flags.
-2. Metrics and API exposure is now managed through Prometheus exporter-toolkit flags: `--web.listen-address`, `--web.read-timeout`, `--web.write-timeout`, `--web.config`, and `--web.config-metrics-only`. The listen flag overrides `docsis-toolkit.http-port` when provided; the metrics-only flag applies the exporter-toolkit configuration solely to `/metrics` while leaving API/Frontend traffic on the configured http-port (see Observability below).
+1. `cmd/docsis-toolkit/main.go` parses the `-c` (config) and `-f` (frontend) flags and the exporter-toolkit flags `--web.listen-address`, `--web.read-timeout`, `--web.write-timeout`, `--web.config` and `--web.config-metrics-only` (see Observability below). `--licenses` prints the embedded license texts and exits.
 2. `config.LoadConfig` reads `config.yaml`, enabling optional debug logging.
 3. The SQLite database is initialised via `db.InitializeDB` and wrapped by `db.NewDBExt` for serialised writes.
 4. `collector.RunCollector()` launches in a goroutine. It runs the first collection pass immediately and then one every `cmts-discovery-interval`. The HTTP server does not wait for the first pass: `GET /api/status` reports `"state": "starting"` until it finishes or times out (90 s), then `"ready"`, and the web UI shows a banner in the meantime. A pass that times out keeps running in the background; the next scheduled pass is skipped until it ends, so passes never overlap.
 5. If `docsis-toolkit.serve-frontend` is true, the static frontend under the provided path is served at `/`.
 6. When `docsis-toolkit.tftp-method` equals `internal`, the embedded TFTP server is started.
 7. Prometheus metrics are exposed at `/metrics` and API routers are mounted under `/api/modem/` and `/api/cmts/`.
-8. The HTTP server listens on the configured port (default 80).
+8. The HTTP server listens on `http-port` (80 when unset or 0), or on `--web.listen-address` when given.
 
 ### End-to-end request flow
 
@@ -31,17 +30,17 @@ This same pattern applies to CMTS endpoints: routers resolve configuration, SNMP
 
 ### `docsis-toolkit`
 
-- `nameservers` – DNS servers used for modem lookups. Forward lookups currently use the first entry.
-- `tftp-server` – external IP announced to CMs when using the internal TFTP server. Use the address modems can reach (often a NAT or loopback on the CMTS side).
+- `nameservers` – DNS servers used for modem lookups, tried in turn (IPv4 or IPv6).
+- `tftp-server` – the address modems upload PNM files to, for every `tftp-method`. Use an address the modems can reach.
 - `tftp-method` – one of `internal`, `local`, or `http`. Prefer `internal` for end-to-end control; fall back when policy forbids inbound TFTP.
 - `modem-fw-tftp-server` – reserved for firmware downloads. The current API only lists firmware recommendations.
-- `http-port` – HTTP listen port (defaults to 80 when unset). Set to 0 to reuse the default or pick a high port when reverse-proxying.
+- `http-port` – HTTP listen port; 80 when unset or 0. `--web.listen-address` overrides it.
 - `serve-frontend` – when true, static assets are served from the frontend directory. Disable when another service is handling UI duties.
 - `bulk-spectrum-concurrency` – default `0` (unlimited). Server-wide cap on concurrent captures from `POST /api/modem/bulk/spectrum`.
 - `firmware-update-enabled` – default `false`. Shows the firmware update controls in the web UI and enables `POST /api/modem/{id}/updateFW` (not implemented yet; returns 501).
 - `cmts-discovery-interval` – positive polling interval in seconds, default 60.
 - `cmts-discovery-cleanup-hours` – positive retention period for stale database entries in hours, default 10.
-- `cm-mac-discovery-method` – `dns` resolves MACs using configured DNS names, and `db` resolves MACs from the locally collected modem table. Direct IP and hostname lookups remain available.
+- `cm-mac-discovery-method` – `db` resolves MACs from the locally collected modem table, `dns` resolves them using configured DNS names. Direct IP and hostname lookups remain available. A third value, `snmp`, only affects the location endpoint (it reads the MAC from the modem); everywhere else it behaves like `dns`.
 - `cm-mac-discovery-dns` – prefixes, suffixes, and MAC formatting when the DNS discovery method is selected. Lets you match vendor-specific FQDN schemes.
 
 ### `default`
@@ -58,7 +57,7 @@ Map of lowercase CMTS hostnames to complete per-device SNMP settings.
 
 ### `modem-firmware`
 
-Optional firmware catalogue: model identifiers, preferred `current` version, and upgrade paths. Stored for frontend visibility.
+Optional firmware catalogue: model identifiers, preferred `current` version, and upgrade paths, used by `GET /api/modem/{id}/avaliableFW`. See the README for the field list.
 
 ### `debug`
 
@@ -74,14 +73,17 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 ### Modem router (`internal/api/modemRouter.go`)
 
 - Path: `/api/modem/{modemID}/{function}`.
-- `modemID` may be an IP, hostname, or MAC address. MACs are reformatted according to DNS config.
+- `modemID` may be an IP, hostname, or MAC address. MACs are resolved through the inventory (`db`) or turned into a hostname using `cm-mac-discovery-dns` (`dns`). A modem the CMTS reports as `0.0.0.0` is treated as offline.
 - Forward DNS resolution tries each configured nameserver in turn (2 s per lookup, up to 3 rounds); reverse lookups for the location endpoint try each nameserver once. IPv6 nameserver addresses are supported.
 - Query parameters are sanitised per handler (`parseAndSanitizeQueryParams`).
-- Errors in resolution or handler execution return HTTP 5xx responses with descriptive messages.
+- Errors return a plain-text message: 400 for invalid paths, parameters or bodies, 403 for cross-site browser requests, 404 for unknown functions, 500 for resolution and SNMP failures.
 
 #### GET `/api/modem/{id}/status`
 - Response: `ModemStatusResponse` from `internal/modem/modemStatusHandler.go`, combining SNMP fields (software filename, status values, DOCSIS capability, serial number, etc.) with last-known CMTS location and CM MAC read from the database.
 - Failure modes: SNMP connection or MIB lookup errors return HTTP 500; missing DB entries simply omit location fields.
+
+#### GET `/api/modem/{id}/location`
+- Response: `ModemLocatorResponse` (`modem_id`, `cm_mac`, `modem_location` with CMTS hostname, MAC domain and upstream interface names and indexes). The modem's MAC comes from the configured discovery method (`db`: inventory, `dns`: reverse lookup through `nameservers`, `snmp`: read from the modem itself); the CMTSs in the config are then queried live over SNMP.
 
 #### GET `/api/modem/{id}/avaliableFW`
 - Response: `ModemFwUpdateResponse`, listing the modem’s detected firmware and eligible upgrades filtered from `config.Config.ModemFirmware`.
@@ -89,7 +91,7 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 
 #### GET `/api/modem/{id}/spectrum[?force_tftp=true&setup…]`
 - Optional query params to control capture setup (defaults in parentheses):
-  - `force_tftp` (false) – force bulk capture via internal TFTP.
+  - `force_tftp` (false) – request a file-based capture through the configured `tftp-method` instead of reading the result over SNMP.
   - `inactivity_timeout` (60) – seconds before capture auto-disables.
   - `first_segment_center_frequency_hz` (112500000)
   - `last_segment_center_frequency_hz` (1212500000)
@@ -98,11 +100,10 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
   - `window_function` (1)
   - `number_of_averages` (4)
 - Response: `SpectrumResponse`, a list of spectrum analysis payloads with capture metadata and frequency/amplitude bins.
- - Validation:
-   - All numeric parameters must be positive integers.
-   - `last_segment_center_frequency_hz` must be greater than or equal to `first_segment_center_frequency_hz`.
-   - `window_function` must be non-negative; `number_of_averages` and `num_bins_per_segment` must be greater than zero.
-   - Unspecified parameters use the defaults above; supplied values act as per-request overrides only.
+- Validation (invalid values return 400):
+  - Numeric parameters must be positive integers; `window_function` may also be 0.
+  - `last_segment_center_frequency_hz` must be greater than or equal to `first_segment_center_frequency_hz`.
+  - Unspecified parameters use the defaults above; supplied values apply to this request only.
 
 #### POST `/api/modem/bulk/spectrum[?timeout=30&concurrency=N]`
 - Body: `{"modems": ["<mac|ip|hostname>", ...], "force_tftp": false, "setup": {…}}` with the same setup fields as the single spectrum endpoint.
@@ -161,18 +162,17 @@ All endpoints speak JSON and require no authentication by default. Typical workf
   curl http://toolkit/api/cmts/cmts01/status | jq '.modem_count.operational'
   ```
 
-The API is stateless; persist any long-lived results on your side or consult the SQLite database that collectors populate.
-
-Documenting individual handler responses is an ongoing effort; see `internal/modem` and `internal/cmts` for details.
+The API is stateless; persist any long-lived results on your side or consult the SQLite database that collectors populate. Response structs are defined in `internal/modem` and `internal/cmts`.
 
 ## Background collectors
 
 `internal/collector/collector.go` orchestrates periodic CMTS data collection:
 
 - `RunCollector` schedules `CollectorWithTimeout` using a ticker set to `cmts-discovery-interval`.
-- `CollectorWithTimeout` cancels collection after 90s to prevent long stalls.
-- `Collector` loops through configured CMTS hostnames concurrently, retrieving modem lists and related SNMP tables (interface, DS/US channel, channel mapping).
+- `CollectorWithTimeout` stops waiting for a pass after 90 s; the pass keeps running and the next one is skipped until it ends.
+- `Collector` loops through configured CMTS hostnames concurrently, retrieving modem lists and related SNMP tables (interface, DS/US channel, channel mapping). A failure in any of these phases keeps `last_success_timestamp` from advancing for that CMTS.
 - Each modem and table is stored via thread-safe helpers in `internal/db/db_ext.go`.
+- `CollectModemSysDescr` then reads `sysDescr` from every modem with a known IP (128 workers, 1 s timeout, no retries) and stores vendor, model and hardware and software versions for the modem tree.
 - After collecting, stale modem and interface records are pruned based on `cmts-discovery-cleanup-hours`.
 
 ## Observability and Metrics
@@ -233,7 +233,7 @@ The collector, DNS, and database metrics can be used to alert on slow polls, res
 
 `internal/snmp/snmp.go` wraps `gosnmp` with configuration-aware setup:
 
-- `NewSNMPClient` chooses SNMPv2c or v3, sets timeouts, and handles authentication/privacy options.
+- `NewSNMPClient` chooses SNMPv2c or v3, sets timeouts, and handles authentication/privacy options through `ApplySNMPv3`, which the modem locator uses too. `NewSNMPWriteClient` uses `write_community` for sessions that send SETs.
 - `SNMPSet`, `SNMPGet`, `SNMPWalk`, and `SNMPBulkGet` provide typed access methods with debug logging.
 
 ## Database layer
@@ -241,10 +241,11 @@ The collector, DNS, and database metrics can be used to alert on slow polls, res
 The backend uses SQLite with SQLC-generated query code under `internal/db`. `db_ext.go` wraps the generated methods with a mutex for serialising writes from concurrent collectors.
 
 Key tables (introspect via `sqlite3 docsis-toolkit.db '.schema'`):
-- `modems` – authoritative modem inventory with CMTS association, last-seen timestamps, and MAC/IPv4 details.
-- `cmts_if_table` – CMTS interface descriptions, used to render upstream/downstream labels in the UI.
-- `cmts_ds_channel_table` / `cmts_us_channel_table` – downstream and upstream channel metrics (power, frequency, modulation).
-- `cmts_channel_mapping` – link between logical CMTS channels and physical service groups.
+- `cmts_modems` – modem inventory with CMTS association, last-seen timestamps, and MAC/IPv4 details.
+- `cmts_if_table` – CMTS interface names, used to render upstream/downstream labels in the UI.
+- `cmts_ds_ch_table` / `cmts_us_ch_table` – downstream and upstream channel data (power, frequency, modulation).
+- `cmts_us_ds_md_mapping` – mapping between upstream and downstream channels and MAC domains.
+- `modem_sysdescr` – vendor, model and hardware and software versions parsed from each modem's `sysDescr`.
 
 Collectors call `InsertOrUpdate*` helpers every cycle; stale rows are removed according to `cmts-discovery-cleanup-hours`. You can run ad-hoc queries while the server is live—the mutex ensures write serialisation without blocking readers for long periods.
 
@@ -253,15 +254,14 @@ Collectors call `InsertOrUpdate*` helpers every cycle; stale rows are removed ac
 When `tftp-method` is `internal`:
 
 - `internal/tftp/capture.go` starts the embedded server using `github.com/pin/tftp` on UDP port 69.
-- Only filenames with an active waiter are accepted. Handlers trigger the modem export before they start waiting.
+- Only filenames of pending captures are accepted. Handlers register the filename with `tftp.ExpectPNMFile` before the SNMP SET that triggers the upload, so an upload that beats the SET reply is still accepted.
 - Files stream into memory with a 32 MiB limit per upload. An upload that exceeds the limit is aborted and the handler receives an error. The wait times out after 100 seconds.
 - The `tftp-server` IP is exposed to modems so they can reach the internal server.
 
 Operational guidance:
 - Open UDP/69 on the host or configure port forwarding so modems can send files back.
 - Ensure NAT rules preserve the source IP if you use it for auditing; the server trusts any host but only honours expected filenames.
-- Handlers call `tftp.ExpectPNMFile` before the SNMP SET that triggers an upload, so an upload that beats the SET reply (for example while the reply is retried) is still accepted.
-- The toolkit never writes PNM artefacts to disk when using the internal server; if you need archival copies, persist the returned byte slice in your handler extension.
+- The toolkit never writes PNM files to disk when using the internal server.
 
 Alternate methods:
 
@@ -269,13 +269,6 @@ Alternate methods:
 - `http` – files are downloaded into memory from `http://<tftp-server>/<filename>` (10 s per attempt, retried for up to 60 s, 32 MiB limit). Nothing is written to disk.
 
 Capture handlers open their SNMP session with `snmp.NewSNMPWriteClient`, which uses `write_community` for SNMPv1/v2c. `snmp.SNMPSet` returns an error when the device answers with a non-zero error status.
-
-## Next documentation steps
-
-- Keep package-level `doc.go` summaries in sync as handlers evolve.
-- Flesh out endpoint reference tables describing request/response payloads for each modem/CMTS handler.
-- Document database schema and SQLC queries for contributors extending the persistence layer.
-- Capture vendor-specific troubleshooting scenarios (e.g., CMTS model quirks, firmware upgrade caveats).
 
 ## Troubleshooting quick reference
 - **DNS resolution fails repeatedly** – verify `docsis-toolkit.nameservers` points at resolvers that can reach modem PTR/A records. Use `dig @nameserver modem.example` from the host to confirm.

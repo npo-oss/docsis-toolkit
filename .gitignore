@@ -6,6 +6,7 @@
 /internal/db/db.go
 /internal/db/models.go
 /internal/db/queries.sql.go
+/cmd/docsis-toolkit/licenses_gen.go
 *.db*
 *.tar*
 web.yml

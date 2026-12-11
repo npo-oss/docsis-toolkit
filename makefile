@@ -13,6 +13,7 @@ build: generate
 
 generate:
 	sqlc generate
+	go generate ./cmd/docsis-toolkit
 
 # Clean the build
 clean:

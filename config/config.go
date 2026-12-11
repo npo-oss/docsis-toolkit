@@ -25,7 +25,7 @@ type DefaultServerConfig struct {
 	BulkSpectrumConcurrency int    `yaml:"bulk-spectrum-concurrency"`
 	CMTSDiscoveryInterval   int    `yaml:"cmts-discovery-interval"`
 	CMTSDiscoveryCleanup    int    `yaml:"cmts-discovery-cleanup-hours"`
-	CMMacDiscoveryMethod    string `yaml:"cm-mac-discovery-method"` // "dns" or "db"
+	CMMacDiscoveryMethod    string `yaml:"cm-mac-discovery-method"` // "db" or "dns" ("snmp" only changes the location endpoint)
 	CMMacDiscoveryDNS       struct {
 		DNSPrefix    string `yaml:"dns-prefix"`
 		DNSSuffix    string `yaml:"dns-suffix"`

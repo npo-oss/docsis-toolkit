@@ -12,6 +12,7 @@ RUN go mod download
 COPY . .
 
 RUN sqlc generate && \
+    go generate ./cmd/docsis-toolkit && \
     CGO_ENABLED=1 go test ./... && \
     CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w" -o docsis-toolkit ./cmd/docsis-toolkit && \
     mkdir -p /runtime/data/pnm
