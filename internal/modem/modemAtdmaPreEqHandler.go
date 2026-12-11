@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
 	"github.com/gosnmp/gosnmp"
 	"github.com/maddyblue/go-dsp/fft"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // TapData holds parsed tap values for each tap in the pre-equalization data

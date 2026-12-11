@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/db"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/db"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
 )
 
 // ExtendedRFUpChannel contains extended upstream channel information.

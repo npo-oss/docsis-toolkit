@@ -15,14 +15,14 @@ import (
 	"strings"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/api"
+	"docsis-toolkit/internal/collector"
+	"docsis-toolkit/internal/db"
+	"docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/tftp"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	toolkitweb "github.com/prometheus/exporter-toolkit/web"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/api"
-	"github.com/npo-oss/docsis-toolkit/internal/collector"
-	"github.com/npo-oss/docsis-toolkit/internal/db"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 // gzipMiddleware wraps the response writer with gzip compression if the client supports it
@@ -167,7 +167,11 @@ func main() {
 		}
 	}
 	// Expose Prometheus metrics at /metrics
-	mux.Handle("/metrics", promhttp.Handler())
+	if *webConfigMetricsOnly {
+		mux.HandleFunc("/metrics", http.NotFound)
+	} else {
+		mux.Handle("/metrics", promhttp.Handler())
+	}
 	// Handle API requests with metrics instrumentation (method-specific to avoid mux conflicts)
 	mux.Handle("/api/modem/", api.InstrumentHandler("modem", gzipMiddleware(http.HandlerFunc(api.ModemRouter))))
 	mux.Handle("/api/cmts/", api.InstrumentHandler("cmts", gzipMiddleware(http.StripPrefix("/api/cmts", api.CMTSRouter()))))

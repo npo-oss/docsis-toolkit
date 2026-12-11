@@ -16,12 +16,11 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/db"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"github.com/npo-oss/docsis-toolkit/internal/modem"
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/db"
+	"docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/modem"
 )
 
 // Used for resolveModemAddress
@@ -254,10 +253,6 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 		modem.ModemStatusHandler(w, r, resolvedIP)
 	case "avaliableFW":
 		modem.ModemAvaliableFwUpdateHandler(w, r, resolvedIP)
-	//case "updateFW":
-	//	fwString := queryParams["fwString"].(string)
-	//	fmt.Println(fwString)
-	//	modem.ModemFwUpdateHandler(w, r, resolvedIP, fwString)
 	case "location":
 		modem.ModemLocationHandler(w, r, resolvedIP)
 	case "rfchannel":
@@ -363,24 +358,6 @@ func parseAndSanitizeQueryParams(queryParams map[string][]string, function strin
 					return nil, fmt.Errorf("invalid number_of_averages: %q", value)
 				}
 			}
-		case "fwupdate":
-			// For firmware update, we expect a key "fwString" that must only contain printable characters.
-			if key == "fwString" {
-				for _, r := range value {
-					if !unicode.IsPrint(r) {
-						return nil, fmt.Errorf("fwString contains non-printable character: %q", r)
-					}
-				}
-				sanitized["fwString"] = value
-			}
-			//} else if key == "timeout" {
-			//	// Convert timeout to an integer
-			//	timeout, err := strconv.Atoi(value)
-			//	if err != nil {
-			//		return nil, fmt.Errorf("invalid timeout value: %s", value)
-			//	}
-			//	sanitized[key] = timeout
-			//}
 		default:
 			// Do nothing
 		}

@@ -9,17 +9,16 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
+	"docsis-toolkit/internal/tftp"
 	"github.com/gosnmp/gosnmp"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
-	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 // SpectrumData represents a single data point with frequency and amplitude
@@ -387,23 +386,6 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 		s2 = ".1.3.6.1.4.1.4491.2.1.20.1.35.1.3."
 	)
 
-	parseHexToDec := func(hexStr string) int64 {
-		val, err := strconv.ParseInt(hexStr, 16, 32)
-		if err != nil {
-			fmt.Println("Error parsing hex to decimal:", err)
-			os.Exit(1)
-		}
-		return val
-	}
-	parseAmplitude := func(word1, word2 string) int {
-		amplitude, _ := strconv.ParseInt(word1, 16, 32)
-		amplitude = (amplitude << 8) + parseHexToDec(word2)
-		if amplitude > 32768 {
-			amplitude -= 65536
-		}
-		return int(amplitude)
-	}
-
 	linspace := func(start, end float64, num int) []float64 {
 		step := (end - start) / float64(num-1)
 		vec := make([]float64, num)
@@ -436,27 +418,36 @@ func ParseSpectrumData(input string) ([]SpectrumData, error) {
 	}
 
 	// Parse data
-	res := strings.Fields(strings.ReplaceAll(input, "\n", " "))
+	res := strings.Fields(input)
 	var centerFreq, amplitudeVec []int
 	segmentSize, segmentStart := 0, 0
 
 	for i := 0; i < len(res); i++ {
 		word := res[i]
 		if strings.HasPrefix(word, s1) {
-			cf, _ := strconv.Atoi(word[len(s1):])
+			cf, err := strconv.Atoi(word[len(s1):])
+			if err != nil {
+				return nil, fmt.Errorf("invalid center frequency: %w", err)
+			}
 			centerFreq = append(centerFreq, cf)
 			segmentStart = i + 22
 		} else if strings.HasPrefix(word, s2) {
 			segmentSize = (i - segmentStart) / 2
 			break
 		} else if i > segmentStart {
-			amp := parseAmplitude(word, res[i+1])
-			amplitudeVec = append(amplitudeVec, amp)
+			if i+1 == len(res) || len(word) != 2 || len(res[i+1]) != 2 {
+				return nil, fmt.Errorf("invalid spectrum amplitude byte pair")
+			}
+			amplitude, err := strconv.ParseUint(word+res[i+1], 16, 16)
+			if err != nil {
+				return nil, fmt.Errorf("invalid spectrum amplitude: %w", err)
+			}
+			amplitudeVec = append(amplitudeVec, int(int16(amplitude)))
 			i++
 		}
 	}
 
-	if len(centerFreq) < 2 || segmentSize == 0 {
+	if len(centerFreq) < 2 || segmentSize < 2 || len(amplitudeVec)/len(centerFreq) < segmentSize {
 		return nil, fmt.Errorf("insufficient data for frequency span calculation")
 	}
 
@@ -505,9 +496,13 @@ func ParseSpectrumAnalysisFile(data []byte) (SpectrumAnalysisData, error) {
 
 	// Step 4: Calculate precomputed values
 	numBinsPerSegment := int(header.NumBinsPerSegment)
+	if numBinsPerSegment < 2 || header.LengthOfSpectrumAnalysisData%2 != 0 ||
+		uint64(header.LengthOfSpectrumAnalysisData) > uint64(buffer.Len()) {
+		return SpectrumAnalysisData{}, fmt.Errorf("invalid spectrum bins or payload length")
+	}
 	numBins := int(header.LengthOfSpectrumAnalysisData / 2) // 2 bytes per amplitude value
 	binSpacing := float64(header.SegmentFrequencySpan) / float64(numBinsPerSegment-1)
-	firstFrequencyHz := float64(int(header.FirstSegmentCenterFrequency) - int(header.SegmentFrequencySpan/2))
+	firstFrequencyHz := float64(header.FirstSegmentCenterFrequency) - float64(header.SegmentFrequencySpan/2)
 	segmentSpanHz := float64(header.SegmentFrequencySpan)
 
 	// Step 5: Read all bin amplitude data in one go

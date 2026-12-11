@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/cmts"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
 	"github.com/gosnmp/gosnmp"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/cmts"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // RFDownChannel represents a single downstream channel.

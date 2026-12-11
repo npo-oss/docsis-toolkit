@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/cmts"
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/cmts"
 )
 
 // CMTSRouter builds and returns the CMTS subrouter.

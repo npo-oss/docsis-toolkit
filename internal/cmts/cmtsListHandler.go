@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/npo-oss/docsis-toolkit/config"
+	"docsis-toolkit/config"
 )
 
 type CMTSListResponse struct {

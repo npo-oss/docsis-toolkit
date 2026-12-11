@@ -2,13 +2,17 @@
 BINARY_NAME=docsis-toolkit
 BUILD_DIR=./cmd/docsis-toolkit
 
+.PHONY: all build generate clean run tidy test help
+
 # Default target
 all: build
 
 # Build the project
-build:
+build: generate
+	go build -trimpath -buildvcs=false -ldflags="-s -w" -o $(BINARY_NAME) $(BUILD_DIR)
+
+generate:
 	sqlc generate
-	go build -ldflags="-s -w" -o $(BINARY_NAME) $(BUILD_DIR)
 
 # Clean the build
 clean:
@@ -23,7 +27,7 @@ tidy:
 	go mod tidy
 
 # Test the project
-test:
+test: generate
 	go test ./...
 
 # Help
@@ -31,6 +35,7 @@ help:
 	@echo "Makefile commands:"
 	@echo "  make          - Default: builds the project"
 	@echo "  make build    - Build the project"
+	@echo "  make generate - Generate the database Go code"
 	@echo "  make clean    - Remove the built binary"
 	@echo "  make run      - Build and run the application"
 	@echo "  make tidy     - Tidy up the dependencies"

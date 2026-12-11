@@ -77,14 +77,6 @@
   api.getOfdmMer = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmdsmer`);
   api.getRfChannel = (id) => request(`/api/modem/${encodeURIComponent(id)}/rfchannel`);
   api.getAvailableFW = (id) => request(`/api/modem/${encodeURIComponent(id)}/avaliableFW`);
-  api.postUpdateFW = (id, version) => {
-    const params = new URLSearchParams();
-    params.set('Version', version);
-    return request(`/api/modem/${encodeURIComponent(id)}/updateFW`, {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
-    });
-  };
 
   // CMTS tree APIs
   api.getCmtsModemTreeSummary = () => request('/api/cmts/modem-tree', { method: 'GET' });
@@ -93,17 +85,6 @@
     params.set('cmts', hostname);
     params.set('domain', domain);
     return request(`/api/cmts/modem-tree?${params.toString()}`, { method: 'GET' });
-  };
-
-  // Generic bulk helper: POST body is an array of subpaths (e.g., "/{id}/spectrum?...")
-  // Options: { timeoutSec }
-  api.bulk = (paths, opts = {}) => {
-    const timeoutSec = Number(opts.timeoutSec || 45);
-    return request(`/api/modem/bulk?timeout=${timeoutSec}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Array.isArray(paths) ? paths : []),
-    });
   };
 
   // Bulk spectrum by modem IDs. Body is { modems: string[], force_tftp?: bool, setup?: {...}, timeout_ms?, concurrency? }

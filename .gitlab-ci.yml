@@ -19,7 +19,7 @@ build:
 push:
   stage: push
   script:
-    - docker login -u "$CI_REGISTRY_USER" -p $CI_JOB_TOKEN $CI_REGISTRY
+    - printf '%s' "$CI_JOB_TOKEN" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker push $DOCKER_IMAGE
     - docker push $LATEST_IMAGE
   only:

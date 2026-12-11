@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
+	"docsis-toolkit/internal/tftp"
 	"github.com/gosnmp/gosnmp"
 	"github.com/maddyblue/go-dsp/fft"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
-	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 type OfdmaPreEqData struct {
@@ -231,6 +231,10 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 
 // parseOfdmaPreEq parses the OFDMA PreEq data from byteData and returns an OfdmaPreEqData struct and returns a json response
 func parseOfdmaPreEq(byteData []byte, ofdmaTxPower float64) (OfdmaPreEqData, error) {
+	const headerSize = 34
+	if len(byteData) < headerSize {
+		return OfdmaPreEqData{}, fmt.Errorf("truncated OFDMA pre-EQ header")
+	}
 	// Check file validity
 	test := binary.BigEndian.Uint32(byteData[0:4])
 	if test != 1347308806 && test != 1347309062 {
@@ -249,7 +253,11 @@ func parseOfdmaPreEq(byteData []byte, ofdmaTxPower float64) (OfdmaPreEqData, err
 	firstSC := int(binary.BigEndian.Uint16(byteData[27:29]))
 	spacing := int(byteData[29])
 
-	lenEqu := int(binary.BigEndian.Uint32(byteData[30:34])) / 4
+	payloadSize := binary.BigEndian.Uint32(byteData[30:headerSize])
+	if payloadSize%4 != 0 || uint64(payloadSize) > uint64(len(byteData)-headerSize) {
+		return OfdmaPreEqData{}, fmt.Errorf("invalid OFDMA pre-EQ payload length")
+	}
+	lenEqu := int(payloadSize / 4)
 	measurements := make([]OfdmaPreEqMeasurementData, lenEqu)
 	fdReal := make([]float64, lenEqu)
 	fdImag := make([]float64, lenEqu)

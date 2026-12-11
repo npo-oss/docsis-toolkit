@@ -1,4 +1,5 @@
-/pnm/PNM*
+/pnm/*
+!/pnm/.gitkeep
 /temp/*
 /docsis-toolkit
 /config.yaml

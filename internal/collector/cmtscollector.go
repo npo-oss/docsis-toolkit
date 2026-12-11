@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/db"
+	"docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
 	"github.com/gosnmp/gosnmp"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/db"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // CMTSModem represents a modem's MAC, IP address, and Mac-Domain Interface.
@@ -527,7 +527,7 @@ func GetAllModems(ctx context.Context, cmtsName string) ([]CMTSModem, error) {
 // CleanupStaleModems removes modems that haven't been updated recently.
 func CleanupStaleModems(ctx context.Context) error {
 	// Convert CMTSDiscoveryCleanup (hours) to seconds
-	cleanupThresholdSec := int64(config.Config.DocsisToolkit.CMTSDiscoveryCleanup * 3600)
+	cleanupThresholdSec := int64(config.Config.DocsisToolkit.CMTSDiscoveryCleanup) * 3600
 
 	// Calculate threshold timestamp for deletion
 	staleThreshold := time.Now().Unix() - cleanupThresholdSec
@@ -546,7 +546,7 @@ func CleanupStaleModems(ctx context.Context) error {
 
 // CleanupStaleIfEntries removes old IfTable entries.
 func CleanupStaleIfEntries(ctx context.Context) error {
-	cleanupThresholdSec := int64(config.Config.DocsisToolkit.CMTSDiscoveryCleanup * 3600)
+	cleanupThresholdSec := int64(config.Config.DocsisToolkit.CMTSDiscoveryCleanup) * 3600
 	staleThreshold := time.Now().Unix() - cleanupThresholdSec
 
 	dbExt := db.GetDBExt()

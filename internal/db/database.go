@@ -2,14 +2,19 @@ package db
 
 import (
 	"database/sql"
+	_ "embed"
 	"fmt"
-	"os"
+	"net/url"
+	"path/filepath"
 	"sync"
 
+	"docsis-toolkit/internal/logging"
+
 	_ "github.com/mattn/go-sqlite3"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
 )
+
+//go:embed schema.sql
+var schema string
 
 var (
 	DB     *sql.DB
@@ -27,6 +32,7 @@ func InitializeDB(dbPath string) (*sql.DB, error) {
 	// Ensure schema is loaded
 	err = applySchema(db)
 	if err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 
@@ -36,8 +42,12 @@ func InitializeDB(dbPath string) (*sql.DB, error) {
 
 // OpenReadDB opens the SQLite database in read-only mode.
 func OpenReadDB(dbPath string) (*sql.DB, error) {
-	// Open database with Write-Ahead Logging enabled in read-only mode
-	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_fk=ON&?_mode=ro")
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(absPath), RawQuery: "mode=ro&_fk=ON"}
+	db, err := sql.Open("sqlite3", dsn.String())
 	if err != nil {
 		return nil, err
 	}
@@ -51,21 +61,24 @@ func OpenReadDB(dbPath string) (*sql.DB, error) {
 
 // applySchema ensures the database schema is applied correctly
 func applySchema(db *sql.DB) error {
-	schemaFile := "internal/db/schema.sql"
-
-	// Read schema.sql
-	schema, err := os.ReadFile(schemaFile)
-	if err != nil {
-		config.LogDebug("Failed to read schema file: %v", err)
-		return err
+	if _, err := db.Exec(schema); err != nil {
+		return fmt.Errorf("apply database schema: %w", err)
 	}
 
-	// Execute the schema commands
-	_, err = db.Exec(string(schema))
+	tx, err := db.Begin()
 	if err != nil {
-		config.LogDebug("Failed to execute schema: %v", err)
 		return err
 	}
+	defer tx.Rollback()
 
-	return nil
+	var hasAlias bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('cmts_if_table') WHERE name = 'ifAlias' COLLATE NOCASE)").Scan(&hasAlias); err != nil {
+		return fmt.Errorf("check interface table schema: %w", err)
+	}
+	if !hasAlias {
+		if _, err := tx.Exec("ALTER TABLE cmts_if_table ADD COLUMN ifAlias TEXT"); err != nil {
+			return fmt.Errorf("add interface alias column: %w", err)
+		}
+	}
+	return tx.Commit()
 }

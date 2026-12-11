@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
 	"github.com/gosnmp/gosnmp"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // ModemFwUpdateResponse represents the response sent after a firmware update request.
@@ -48,7 +48,7 @@ func ModemAvaliableFwUpdateHandler(w http.ResponseWriter, r *http.Request, modem
 	fwVersion := fwInfo.SWRev
 	model := fwInfo.Model
 
-	availableFw, err := GetAvailableFirmwareForModem(model, fwVersion, "config.yaml")
+	availableFw, err := GetAvailableFirmwareForModem(model, fwVersion)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("failed to get available firmware: %v", err), http.StatusInternalServerError)
 		return
@@ -70,7 +70,7 @@ func ModemAvaliableFwUpdateHandler(w http.ResponseWriter, r *http.Request, modem
 }
 
 // GetAvailableFirmwareForModem returns a list of available firmware updates for a given model and current firmware.
-func GetAvailableFirmwareForModem(model string, currentFirmware string, configPath string) ([]config.FirmwareEntry, error) {
+func GetAvailableFirmwareForModem(model string, currentFirmware string) ([]config.FirmwareEntry, error) {
 	fc := config.Config.ModemFirmware
 	for _, mf := range fc {
 		if mf.Model == model {

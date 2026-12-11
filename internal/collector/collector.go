@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/logging"
 )
 
 // RunCollector collects everything ;)

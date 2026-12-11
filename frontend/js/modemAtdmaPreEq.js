@@ -80,21 +80,18 @@ function initMetricTooltips(root) {
     });
 }
 
-// Lazy-load ECharts
+// Lazy-load ECharts from a pinned CDN version (verified with Subresource Integrity).
+const ECHARTS_URL = "https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js";
+const ECHARTS_SRI = "sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss";
 function ensureEChartsLoaded(callback) {
     if (window.echarts) {
         callback();
         return;
     }
-    if (typeof loadScript === "function") {
-        loadScript(
-            "https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js",
-            callback
-        );
-        return;
-    }
     const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js";
+    s.src = ECHARTS_URL;
+    s.integrity = ECHARTS_SRI;
+    s.crossOrigin = "anonymous";
     s.async = true;
     s.onload = callback;
     s.onerror = () => console.error("Failed to load ECharts");

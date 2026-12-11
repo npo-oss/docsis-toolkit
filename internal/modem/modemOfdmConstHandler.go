@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
+	"docsis-toolkit/internal/tftp"
 	"github.com/gosnmp/gosnmp"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
-	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 type ComplexPoint struct {

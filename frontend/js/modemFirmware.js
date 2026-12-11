@@ -1,14 +1,12 @@
 // modemFirmware.js
-// Coordinates firmware lookup/update UI: loads status, lists versions, and posts updates.
+// Coordinates the firmware recommendation UI: loads status and lists eligible versions.
 
 function fetchFirmwareAndStatus(modemId) {
-    const firmwareDropdown = document.getElementById("firmwareDropdown");
     const firmwareTable = document.getElementById("firmwareTable");
     const firmwareTableBody = firmwareTable ? firmwareTable.querySelector("tbody") : null;
     const firmwareSection = document.getElementById("firmwareSection");
-    if (!firmwareDropdown || !firmwareTableBody) return;
+    if (!firmwareTableBody) return;
 
-    firmwareDropdown.innerHTML = "";
     firmwareTableBody.innerHTML = "";
     if (firmwareSection) firmwareSection.style.display = "block";
     modemUi.renderError(firmwareTable, 'Loading available firmware…');
@@ -36,20 +34,12 @@ function fetchFirmwareAndStatus(modemId) {
     api.getAvailableFW(modemId)
         .then(fwData => {
             const firmwareList = Array.isArray(fwData.available_firmware) ? fwData.available_firmware : [];
-            firmwareDropdown.innerHTML = '';
             firmwareTableBody.innerHTML = '';
 
             if (firmwareList.length === 0) {
                 modemUi.renderError(firmwareTable, 'No firmware versions available for this modem.');
                 return;
             }
-
-            firmwareList.forEach(fw => {
-                const option = document.createElement("option");
-                option.value = fw.Version;
-                option.text = fw.Version;
-                firmwareDropdown.appendChild(option);
-            });
 
             firmwareList.forEach(fw => {
                 const row = document.createElement("tr");
@@ -65,27 +55,5 @@ function fetchFirmwareAndStatus(modemId) {
             if (window.api && window.api.isAbort && window.api.isAbort(err)) return;
             console.error("Error fetching firmware:", err);
             modemUi.renderError(firmwareTable, 'Error fetching firmware list. Please try again.');
-        });
-}
-
-// Submit the firmware update request to the backend endpoint.
-function updateFirmware(event) {
-    event.preventDefault();
-
-    const modemId = document.getElementById('modemId').value.trim();
-    const selectedVersion = document.getElementById('firmwareDropdown').value;
-
-    if (!modemId || !selectedVersion) {
-        window.alert("Please enter a valid Modem ID and select a firmware version.");
-        return;
-    }
-
-    api.postUpdateFW(modemId, selectedVersion)
-        .then(data => {
-            window.alert(`Firmware update request sent successfully.\nResponse: ${JSON.stringify(data)}`);
-        })
-        .catch(error => {
-            console.error("Error updating firmware:", error);
-            window.alert("Error sending firmware update request.");
         });
 }

@@ -31,20 +31,20 @@ This same pattern applies to CMTS endpoints: routers resolve configuration, SNMP
 
 ### `docsis-toolkit`
 
-- `nameservers` – ordered DNS servers used for modem lookups. The resolver rotates through the list so you can distribute queries across internal resolvers.
+- `nameservers` – DNS servers used for modem lookups. Forward lookups currently use the first entry.
 - `tftp-server` – external IP announced to CMs when using the internal TFTP server. Use the address modems can reach (often a NAT or loopback on the CMTS side).
 - `tftp-method` – one of `internal`, `local`, or `http`. Prefer `internal` for end-to-end control; fall back when policy forbids inbound TFTP.
-- `modem-fw-tftp-server` – hostname/IP supplied to modems for firmware downloads. Typically points at an external firmware staging server.
+- `modem-fw-tftp-server` – reserved for firmware downloads. The current API only lists firmware recommendations.
 - `http-port` – HTTP listen port (defaults to 80 when unset). Set to 0 to reuse the default or pick a high port when reverse-proxying.
 - `serve-frontend` – when true, static assets are served from the frontend directory. Disable when another service is handling UI duties.
-- `cmts-discovery-interval` – seconds between background CMTS polling runs. Tune based on how much SNMP load your CMTSs can sustain.
-- `cmts-discovery-cleanup-hours` – hours used to detect and remove stale database entries. Prevents ghost modems from lingering in dashboards.
-- `cm-mac-discovery-method` – `dns`, `snmp`, or `db`, controlling how modem IDs are resolved. DNS honours naming conventions, SNMP queries devices directly, and DB uses the locally collected modem table for the quickest lookups.
+- `cmts-discovery-interval` – positive polling interval in seconds, default 60.
+- `cmts-discovery-cleanup-hours` – positive retention period for stale database entries in hours, default 10.
+- `cm-mac-discovery-method` – `dns` resolves MACs using configured DNS names, and `db` resolves MACs from the locally collected modem table. Direct IP and hostname lookups remain available.
 - `cm-mac-discovery-dns` – prefixes, suffixes, and MAC formatting when the DNS discovery method is selected. Lets you match vendor-specific FQDN schemes.
 
 ### `default`
 
-Baseline SNMP settings inherited by CMTS-specific entries unless overridden:
+SNMP settings used for direct modem queries:
 
 - `snmp_version` – `2c` or `3`.
 - `read_community`, `write_community` – SNMPv2c credentials.
@@ -52,7 +52,7 @@ Baseline SNMP settings inherited by CMTS-specific entries unless overridden:
 
 ### `cmts`
 
-Map of CMTS hostnames to SNMP settings. Names are normalised to lower case. Missing fields fall back to the `default` block.
+Map of lowercase CMTS hostnames to complete per-device SNMP settings.
 
 ### `modem-firmware`
 
@@ -68,7 +68,7 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 
 - Path: `/api/modem/{modemID}/{function}`.
 - `modemID` may be an IP, hostname, or MAC address. MACs are reformatted according to DNS config.
-- DNS resolution uses round-robin selection across configured nameservers and retries three times.
+- Forward DNS resolution retries against the first configured nameserver.
 - Query parameters are sanitised per handler (`parseAndSanitizeQueryParams`).
 - Errors in resolution or handler execution return HTTP 5xx responses with descriptive messages.
 
@@ -102,15 +102,15 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 - Uses SNMP GET/WALK operations; failures return 500.
 
 #### GET `/api/modem/{id}/(ofdmapreeq|atdmapreeq|ofdmconst|ofdmdsmer)`
-- Each endpoint instructs the modem to export DOCSIS PNM artefacts via TFTP and parses the resulting binary.
+- OFDMA pre-EQ, OFDM constellation, and downstream OFDM MER instruct the modem to export a PNM capture via TFTP. ATDMA pre-EQ reads the measurements via SNMP.
 - Responses mirror the exported structs:
   - `ModemOfdmaPreEqResponse` / `ModemAtdmaPreEqResponse`: per-subcarrier amplitude/phase data plus channel identifiers.
   - `ModemOfdmConstellationResponse`: constellation points for DS OFDM channels.
   - `ModemOfdmMerResponse`: MER measurements per subcarrier.
-- Require `docsis-toolkit.tftp-method` set to `internal` and a reachable `tftp-server` IP.
+- For TFTP exports, configure a `tftp-server` reachable from the modem and the matching retrieval method (`internal`, `local`, or `http`).
 
 #### Not yet exposed
-- `/api/modem/{id}/fwupdate` is prepared but commented out; once enabled it will POST firmware trigger strings validated by `parseAndSanitizeQueryParams`.
+- Firmware updates are currently disabled. The firmware endpoint lists recommendations from the configured catalogue.
 
 ### CMTS router (`internal/api/cmtsRouter.go`)
 
@@ -122,7 +122,7 @@ Endpoints:
 - `GET /api/cmts/modem-tree` – hierarchical view of modems grouped by CMTS and mac-domain.
   - Optional query params to narrow scope:
     - `cmts`: hostname (e.g. `cmts1.example.com`)
-    - `domain`: mac-domain interface name (ifName) for the above CMTS (e.g. `Md1:0/0.0`)
+    - `domain`: MAC domain interface name (`ifName`) for the CMTS (for example `Md1:0/0.0`)
   - Examples:
     - Full tree (all CMTS): `GET /api/cmts/modem-tree`
     - Specific CMTS: `GET /api/cmts/modem-tree?cmts=cmts1.example.com`
@@ -214,7 +214,7 @@ To scrape locally:
 curl -s http://localhost:8080/metrics | grep '^dt_'
 ```
 
-Import the `docs/observability/grafana` dashboards (WIP) or build your own to alert on collector slowdowns, DNS failures, or persistent DB issues.
+The collector, DNS, and database metrics can be used to alert on slow polls, resolution failures, and persistent database errors.
 
 ## SNMP helpers
 
@@ -239,9 +239,9 @@ Collectors call `InsertOrUpdate*` helpers every cycle; stale rows are removed ac
 
 When `tftp-method` is `internal`:
 
-- `internal/tftp/tftp.go` boots a server using `github.com/pin/tftp` on UDP port 69.
-- Only filenames registered via `WaitForFile` are accepted; unexpected uploads are rejected.
-- Files stream into a bounded `SafeBuffer`. Clients are notified on completion or after a timeout (`ErrTimeout`).
+- `internal/tftp/capture.go` starts the embedded server using `github.com/pin/tftp` on UDP port 69.
+- Only filenames with an active waiter are accepted. Handlers trigger the modem export before they start waiting.
+- Files stream into memory with a 32 MiB limit per upload. An upload that exceeds the limit is aborted and the handler receives an error. The wait times out after 100 seconds.
 - The `tftp-server` IP is exposed to modems so they can reach the internal server.
 
 Operational guidance:
@@ -265,5 +265,5 @@ Alternate methods:
 - **DNS resolution fails repeatedly** – verify `docsis-toolkit.nameservers` points at resolvers that can reach modem PTR/A records. Use `dig @nameserver modem.example` from the host to confirm.
 - **SNMP connection errors** – check community strings or SNMPv3 credentials in the `default`/`cmts` blocks. Firewalls commonly block UDP/161; test with `snmpwalk -v2c -c community host sysDescr`.
 - **Collector timeout warnings** – increase `cmts-discovery-interval` or the collector timeout constant if CMTS responses are slow; alternatively reduce `MaxRepetitions` in `internal/snmp` for lightweight polling.
-- **TFTP transfers hang** – confirm modems resolve the configured `tftp-server` IP and that UDP/69 is reachable. Inspect logs for `Permission denied` messages indicating unexpected filenames.
+- **TFTP transfers hang** – confirm the configured `tftp-server` IP is reachable from modems over UDP/69. Inspect debug logs for permission errors for unexpected filenames.
 - **Database appears stale** – the toolkit purges entries older than `cmts-discovery-cleanup-hours`. Lower the value for aggressive cleanup or raise it if modems frequently flap.

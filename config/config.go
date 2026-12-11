@@ -4,12 +4,11 @@ import (
 	"fmt"
 	"io/ioutil"
 	"log/slog"
-	"math/rand"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/logging"
 	"gopkg.in/yaml.v2"
 )
 
@@ -22,7 +21,7 @@ type DefaultServerConfig struct {
 	ServeFrontend         bool     `yaml:"serve-frontend"`
 	CMTSDiscoveryInterval int      `yaml:"cmts-discovery-interval"`
 	CMTSDiscoveryCleanup  int      `yaml:"cmts-discovery-cleanup-hours"`
-	CMMacDiscoveryMethod  string   `yaml:"cm-mac-discovery-method"` // "dns", "snmp", or "db"
+	CMMacDiscoveryMethod  string   `yaml:"cm-mac-discovery-method"` // "dns" or "db"
 	CMMacDiscoveryDNS     struct {
 		DNSPrefix    string `yaml:"dns-prefix"`
 		DNSSuffix    string `yaml:"dns-suffix"`
@@ -70,30 +69,34 @@ func LoadConfig(filename string) error {
 	if err != nil {
 		return fmt.Errorf("error reading config file: %w", err)
 	}
-	err = yaml.Unmarshal(data, &Config)
+	cfg := SNMPConfig{DocsisToolkit: DefaultServerConfig{
+		CMTSDiscoveryInterval: 60,
+		CMTSDiscoveryCleanup:  10,
+	}}
+	err = yaml.Unmarshal(data, &cfg)
 	if err != nil {
 		return fmt.Errorf("error parsing config file: %w", err)
+	}
+	if interval := cfg.DocsisToolkit.CMTSDiscoveryInterval; interval <= 0 || int64(interval) > int64((1<<63-1)/time.Second) {
+		return fmt.Errorf("cmts-discovery-interval must be a positive number of seconds within Go's duration range")
+	}
+	if hours := cfg.DocsisToolkit.CMTSDiscoveryCleanup; hours <= 0 || int64(hours) > (1<<63-1)/3600 {
+		return fmt.Errorf("cmts-discovery-cleanup-hours must be a positive number of hours")
 	}
 
 	// Enable debug mode if specified in the config or environment variable
 	if os.Getenv("DEBUG") == "true" {
-		Config.Debug = true
+		cfg.Debug = true
 	}
 
-	if Config.Debug {
+	if cfg.Debug {
 		logging.SetLevel(slog.LevelDebug)
 	} else {
 		logging.SetLevel(slog.LevelInfo)
 	}
 
-	// Seed the random number generator (used for selecting a random nameserver)
-	rand.Seed(time.Now().UnixNano())
-
-	LogDebug("Config loaded: SNMP Version = %s, Read Community = %s", Config.Default.SNMPVersion, Config.Default.ReadCommunity)
-	LogDebug("Nameservers: %v", Config.DocsisToolkit.Nameservers)
-	LogDebug("CMTS configurations: %+v", Config.CMTS)
-	LogDebug("TFTP Server + HTTP Server: %v", Config.DocsisToolkit.TFTPServer)
-	LogDebug("ModemFirmwares: %+v", Config.ModemFirmware)
+	Config = cfg
+	LogDebug("Config loaded for %d CMTS endpoints", len(Config.CMTS))
 	return nil
 }
 
@@ -103,7 +106,6 @@ func GetCMTSConfig(hostname string) (*DefaultSNMPConfig, error) {
 	// Lookup hostname in the CMTS map
 	cmtsConfig, found := Config.CMTS[normalizedHostname]
 	if found {
-		//LogDebug("Found CMTS configuration: %+v", cmtsConfig) //not useful for output
 		return &cmtsConfig, nil
 	}
 

@@ -5,10 +5,10 @@ import (
 	"log/slog"
 	"time"
 
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/logging"
+	"docsis-toolkit/internal/mib"
 	"github.com/gosnmp/gosnmp"
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
 )
 
 // NewSNMPClient initializes and returns an SNMP client based on the provided configuration
@@ -34,7 +34,6 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig, maxRepOverri
 	switch snmpConfig.SNMPVersion {
 	case "2c":
 		snmp.Version = gosnmp.Version2c
-		config.LogDebug("Setting SNMP Version to 2c with community: %s", snmpConfig.ReadCommunity)
 	case "3":
 		snmp.Version = gosnmp.Version3
 		snmp.SecurityModel = gosnmp.UserSecurityModel
@@ -46,7 +45,6 @@ func NewSNMPClient(ip string, snmpConfig *config.DefaultSNMPConfig, maxRepOverri
 			AuthenticationPassphrase: snmpConfig.AuthPassword,
 			PrivacyPassphrase:        snmpConfig.PrivPassword,
 		}
-		config.LogDebug("Setting SNMP Version to 3 with username: %s", snmpConfig.Username)
 	default:
 		return nil, fmt.Errorf("unsupported SNMP version: %s", snmpConfig.SNMPVersion)
 	}

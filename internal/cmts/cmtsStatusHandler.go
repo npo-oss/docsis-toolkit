@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/snmp"
+	"docsis-toolkit/config"
+	"docsis-toolkit/internal/mib"
+	"docsis-toolkit/internal/snmp"
 )
 
 // CMTSStatusResponse represents the JSON response for the CMTS status endpoint
