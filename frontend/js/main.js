@@ -13,7 +13,33 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         }
     });
+    watchStartupStatus();
 });
+
+// Show a banner while the backend's first collection pass runs. When it finishes,
+// hide the banner and refresh the modem tree if it is open.
+function watchStartupStatus() {
+    const banner = document.getElementById("startupBanner");
+    if (!banner) return;
+    let wasStarting = false;
+    const poll = () => {
+        fetch("/api/status", { headers: { Accept: "application/json" } })
+            .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+            .then((status) => {
+                if (status.state === "starting") {
+                    wasStarting = true;
+                    banner.classList.remove("d-none");
+                    setTimeout(poll, 3000);
+                    return;
+                }
+                banner.classList.add("d-none");
+                const refresh = document.getElementById("refreshCmtsModemTree");
+                if (wasStarting && refresh && !refresh.disabled) refresh.click();
+            })
+            .catch(() => banner.classList.add("d-none"));
+    };
+    poll();
+}
 
 // Function to initialize the page based on URL parameters
 const DEFAULT_PAGE = "cmtsModemTree";
@@ -410,7 +436,7 @@ const PAGE_CONFIG = {
         autoFetchHandler: "fetchFirmwareAndStatus",
         render: () => `
         <h1>Modem Firmware</h1>
-        <p class="text-muted">Lists firmware recommendations from the <code>modem-firmware</code> catalogue. Firmware installation is not supported.</p>
+        <p class="text-muted">Lists firmware recommendations from the <code>modem-firmware</code> catalogue.</p>
         <form id="modemFirmwareForm" class="d-flex flex-wrap align-items-center">
             <div class="input-group mb-3" style="width: 100%;">
                 <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID">
@@ -428,6 +454,12 @@ const PAGE_CONFIG = {
         </div>
         <div id="firmwareSection" class="mt-3" style="display: none;">
             <h2>Available Firmware</h2>
+            ${window.FEATURES && window.FEATURES.firmwareUpdate ? `
+            <div class="input-group mb-3">
+                <label for="firmwareDropdown" class="input-group-text">Firmware</label>
+                <select id="firmwareDropdown" class="form-select"></select>
+                <button type="button" id="updateFirmwareBtn" class="btn btn-success">Update Firmware</button>
+            </div>` : ''}
             <table id="firmwareTable" class="table table-bordered table-sm">
                 <thead>
                     <tr>
@@ -440,6 +472,12 @@ const PAGE_CONFIG = {
             </table>
         </div>
         `,
+        afterScript: () => {
+            const btn = document.getElementById("updateFirmwareBtn");
+            if (btn && typeof window.updateFirmware === "function") {
+                btn.addEventListener("click", window.updateFirmware);
+            }
+        },
     },
     cmtsModemTree: {
         script: "/js/cmtsModemTree.js",

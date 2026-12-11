@@ -4,39 +4,75 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"docsis-toolkit/config"
 	"docsis-toolkit/internal/logging"
 )
 
-// RunCollector collects everything ;)
+const collectorTimeout = 90 * time.Second
 
+var (
+	processStart   = time.Now()
+	firstPassDone  atomic.Bool
+	lastCollection atomic.Int64 // Unix nanoseconds of the last completed pass; 0 if none.
+)
+
+// Status describes collector progress for the /api/status endpoint.
+type Status struct {
+	State          string     `json:"state"` // "starting" until the first pass finishes or times out, then "ready"
+	StartedAt      time.Time  `json:"started_at"`
+	LastCollection *time.Time `json:"last_collection"`
+}
+
+// GetStatus returns the current collector status.
+func GetStatus() Status {
+	s := Status{State: "starting", StartedAt: processStart}
+	if firstPassDone.Load() {
+		s.State = "ready"
+	}
+	if ns := lastCollection.Load(); ns != 0 {
+		t := time.Unix(0, ns)
+		s.LastCollection = &t
+	}
+	return s
+}
+
+// RunCollector runs a collection pass immediately and then on every discovery interval.
 func RunCollector() {
 	ticker := time.NewTicker(time.Duration(config.Config.DocsisToolkit.CMTSDiscoveryInterval) * time.Second)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		CollectorWithTimeout(90 * time.Second)
+	for {
+		CollectorWithTimeout(collectorTimeout)
+		<-ticker.C
 	}
 }
 
 // CollectorWithTimeout runs the Collector function but gives up after the specified timeout.
 func CollectorWithTimeout(timeout time.Duration) {
+	runPass(timeout, Collector)
+}
+
+// runPass runs pass with a timeout and records the result for GetStatus.
+func runPass(timeout time.Duration, pass func()) {
 	done := make(chan struct{})
 
 	go func() {
-		Collector()
+		pass()
 		close(done)
 	}()
 
 	select {
 	case <-done:
-		// Collector finished normally.
+		lastCollection.Store(time.Now().UnixNano())
 	case <-time.After(timeout):
 		logging.Logger().Warn("collector timed out", slog.Duration("timeout", timeout))
 		cmtsCollectorTimeouts.Inc()
 	}
+	// A failed or timed-out first pass still ends the startup phase.
+	firstPassDone.Store(true)
 }
 
 func Collector() {

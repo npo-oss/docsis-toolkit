@@ -234,6 +234,16 @@ func ModemRouter(w http.ResponseWriter, r *http.Request) {
 		function = pathParts[4]
 	}
 
+	// Firmware updates are behind a config toggle and have no backend yet.
+	if function == "updateFW" {
+		if !config.Config.DocsisToolkit.FirmwareUpdateEnabled {
+			http.Error(w, "Unsupported function: "+function, http.StatusNotFound)
+			return
+		}
+		http.Error(w, "Firmware update is not implemented", http.StatusNotImplemented)
+		return
+	}
+
 	// Attempt to resolve the modemID
 	resolvedIP, err := resolveModemAddress(modemID)
 	if err != nil {

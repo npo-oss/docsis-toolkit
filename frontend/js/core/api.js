@@ -77,6 +77,15 @@
   api.getOfdmMer = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmdsmer`);
   api.getRfChannel = (id) => request(`/api/modem/${encodeURIComponent(id)}/rfchannel`);
   api.getAvailableFW = (id) => request(`/api/modem/${encodeURIComponent(id)}/avaliableFW`);
+  api.postUpdateFW = (id, version) => {
+    const params = new URLSearchParams();
+    params.set('Version', version);
+    return request(`/api/modem/${encodeURIComponent(id)}/updateFW`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+  };
 
   // CMTS tree APIs
   api.getCmtsModemTreeSummary = () => request('/api/cmts/modem-tree', { method: 'GET' });

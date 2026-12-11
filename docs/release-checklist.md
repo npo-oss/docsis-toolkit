@@ -19,4 +19,4 @@
 | Medium | The spectrum SNMP parser still converts PDUs to text before decoding them. PNM format and RF math coverage remains thin. | Validate spectrum and pre-EQ results against redistributable or synthetic fixtures before changing measurement formulas or exposing additional controls. |
 | Medium | The ATDMA pre-EQ screen loads ECharts 5.6.0 from jsDelivr (pinned, with Subresource Integrity), so it does not render on networks without internet access. | Verify ATDMA pre-EQ on the intended network. If the release bundles ECharts instead, include its notices. |
 
-Firmware recommendations are available. Firmware installation is not implemented, and the UI no longer offers it. Publish the release as a management-network tool with the tested workflows and limitations listed in its release notes.
+Firmware recommendations are available. Firmware installation is not implemented. Its UI controls and API route sit behind `firmware-update-enabled`, which is off by default. Publish the release as a management-network tool with the tested workflows and limitations listed in its release notes.

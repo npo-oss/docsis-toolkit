@@ -14,7 +14,7 @@ It ships as a single Go binary with an embedded SQLite database and Prometheus m
 | **Modem status** | sysDescr, software version, serial number, registration state, and last-known CMTS and MAC domain location. |
 | **RF channels** | Downstream and upstream channel power, SNR, modulation and lock status. |
 | **PNM captures** | Downstream spectrum analyzer, OFDM MER, OFDM constellation, OFDMA and ATDMA upstream pre-equalization (with group delay and amplitude ripple). |
-| **Firmware** | Recommends firmware versions from a catalogue you define. Firmware installation is not supported. |
+| **Firmware** | Recommends firmware versions from a catalogue you define. Installing firmware is not implemented yet; its UI controls stay hidden unless `firmware-update-enabled` is set. |
 | **Operations** | Prometheus `/metrics`, optional TLS and basic auth through [exporter-toolkit](https://github.com/prometheus/exporter-toolkit). |
 
 ## Quick start
@@ -89,7 +89,7 @@ cmts:                              # one entry per CMTS, keyed by lowercase host
     priv_password: "change-me"
 ```
 
-Restart the toolkit. The collector starts polling each CMTS right away. The **CMTS → Modem Tree** page fills in once the first pass completes.
+Restart the toolkit. The UI is available immediately while the collector polls each CMTS in the background. A banner shows until the first pass finishes, and `GET /api/status` reports `starting` until then and `ready` afterwards. Inventory from earlier runs stays available in the meantime.
 
 ### Looking up modems
 
@@ -125,6 +125,8 @@ modem-firmware:
 ```
 
 The model and current version are parsed from the modem's `sysDescr` (`<<MODEL: …; SW_REV: …>>`).
+
+`docsis-toolkit.firmware-update-enabled` (default `false`) shows the firmware update controls in the web UI and enables `POST /api/modem/{id}/updateFW`. The update backend is not implemented yet, so the endpoint answers `501 Not Implemented` when the toggle is on and `404` when it is off. Leave the toggle off in production.
 
 The full field reference is in [docs/backend.md](docs/backend.md#configuration-reference).
 
@@ -175,6 +177,7 @@ curl -s "http://localhost:8080/api/cmts/modem-tree?cmts=cmts1.example.com"
 | `GET /api/cmts/modem-tree` | Modems by CMTS and MAC domain (`?cmts=`, `&domain=`) |
 | `GET /api/cmts/{hostname}/status` | CMTS uptime and registration counts |
 | `GET /api/cmts/{hostname}/macdomainlist` | MAC domains with modem counts |
+| `GET /api/status` | `starting` until the first collection pass ends, then `ready` (always HTTP 200) |
 | `GET /metrics` | Prometheus metrics |
 
 Parameters, response shapes and metric names are documented in [docs/backend.md](docs/backend.md).
@@ -215,4 +218,4 @@ Contributions are welcome. Open an issue to discuss larger changes. Include `go 
 
 ## License
 
-DOCSIS Toolkit is released under the [MIT License](LICENSE). Bundled browser assets and the TFTP library keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The ATDMA pre-EQ page loads Apache-2.0-licensed [ECharts](https://echarts.apache.org) 5.6.0 from jsDelivr at runtime.
+DOCSIS Toolkit is written by Niklas Polte and released under the [MIT License](LICENSE). Bundled browser assets and the TFTP library keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The ATDMA pre-EQ page loads Apache-2.0-licensed [ECharts](https://echarts.apache.org) 5.6.0 from jsDelivr at runtime.

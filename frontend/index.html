@@ -57,6 +57,12 @@
         </div>
     </nav>
 
+    <!-- Shown while the initial CMTS collection runs (see watchStartupStatus in js/main.js) -->
+    <div class="alert alert-info d-none mx-2 mt-2 mb-0 py-2" id="startupBanner" role="status">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+        Initial CMTS collection is running. The modem tree may be incomplete.
+    </div>
+
     <!-- Content Section -->
     <div class=" mt-1 mx-2 px-2"  id="contentSection">
         <!-- Default content will be dynamically loaded here -->
@@ -70,6 +76,8 @@
 
     <!-- Inline asset manifest to avoid extra RTTs on dynamic page script loads -->
     <script>
+      // Feature toggles from the server configuration
+      window.FEATURES = { firmwareUpdate: {{ .FirmwareUpdate }} };
       // Generated server-side via template helper; maps plain paths to hashed, immutable URLs
       window.ASSETS = {
         "/js/modemStatus.js": "{{ asset "/js/modemStatus.js" }}",

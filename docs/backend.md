@@ -8,7 +8,7 @@ This document explains the Go backend, the runtime lifecycle, and how the config
 2. Metrics and API exposure is now managed through Prometheus exporter-toolkit flags: `--web.listen-address`, `--web.read-timeout`, `--web.write-timeout`, `--web.config`, and `--web.config-metrics-only`. The listen flag overrides `docsis-toolkit.http-port` when provided; the metrics-only flag applies the exporter-toolkit configuration solely to `/metrics` while leaving API/Frontend traffic on the configured http-port (see Observability below).
 2. `config.LoadConfig` reads `config.yaml`, enabling optional debug logging.
 3. The SQLite database is initialised via `db.InitializeDB` and wrapped by `db.NewDBExt` for serialised writes.
-4. `collector.Collector()` runs once to warm the database, then `collector.RunCollector()` launches in a goroutine to refresh data periodically.
+4. `collector.RunCollector()` launches in a goroutine. It runs the first collection pass immediately and then one every `cmts-discovery-interval`. The HTTP server does not wait for the first pass: `GET /api/status` reports `"state": "starting"` until it finishes or times out (90 s), then `"ready"`, and the web UI shows a banner in the meantime.
 5. If `docsis-toolkit.serve-frontend` is true, the static frontend under the provided path is served at `/`.
 6. When `docsis-toolkit.tftp-method` equals `internal`, the embedded TFTP server is started.
 7. Prometheus metrics are exposed at `/metrics` and API routers are mounted under `/api/modem/` and `/api/cmts/`.
@@ -37,6 +37,7 @@ This same pattern applies to CMTS endpoints: routers resolve configuration, SNMP
 - `modem-fw-tftp-server` – reserved for firmware downloads. The current API only lists firmware recommendations.
 - `http-port` – HTTP listen port (defaults to 80 when unset). Set to 0 to reuse the default or pick a high port when reverse-proxying.
 - `serve-frontend` – when true, static assets are served from the frontend directory. Disable when another service is handling UI duties.
+- `firmware-update-enabled` – default `false`. Shows the firmware update controls in the web UI and enables `POST /api/modem/{id}/updateFW` (not implemented yet; returns 501).
 - `cmts-discovery-interval` – positive polling interval in seconds, default 60.
 - `cmts-discovery-cleanup-hours` – positive retention period for stale database entries in hours, default 10.
 - `cm-mac-discovery-method` – `dns` resolves MACs using configured DNS names, and `db` resolves MACs from the locally collected modem table. Direct IP and hostname lookups remain available.
@@ -63,6 +64,11 @@ Optional firmware catalogue: model identifiers, preferred `current` version, and
 Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via `DEBUG=true` environment variable.
 
 ## API routers
+
+### Status (`internal/api/status.go`)
+
+- `GET /api/status` – always HTTP 200 with `{"state": "starting"|"ready", "started_at": …, "last_collection": … | null}`. `ready` means the first collection pass has ended, even if it failed; `last_collection` is the end of the most recent pass that completed within the timeout. Use `/metrics` for per-CMTS collection health.
+
 
 ### Modem router (`internal/api/modemRouter.go`)
 
@@ -109,8 +115,9 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
   - `ModemOfdmMerResponse`: MER measurements per subcarrier.
 - For TFTP exports, configure a `tftp-server` reachable from the modem and the matching retrieval method (`internal`, `local`, or `http`).
 
-#### Not yet exposed
-- Firmware updates are currently disabled. The firmware endpoint lists recommendations from the configured catalogue.
+#### POST `/api/modem/{id}/updateFW`
+- Gated by `docsis-toolkit.firmware-update-enabled` (default `false`). When disabled, the route returns 404 and the web UI does not render the update controls.
+- The update backend is not implemented yet: with the toggle enabled the route returns 501.
 
 ### CMTS router (`internal/api/cmtsRouter.go`)
 

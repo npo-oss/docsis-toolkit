@@ -13,15 +13,18 @@ import (
 )
 
 type DefaultServerConfig struct {
-	Nameservers           []string `yaml:"nameservers"`
-	TFTPServer            string   `yaml:"tftp-server"`
-	TFTPMethod            string   `yaml:"tftp-method"`
-	ModemFWTFTPServer     string   `yaml:"modem-fw-tftp-server"`
-	HTTPPort              int      `yaml:"http-port"`
-	ServeFrontend         bool     `yaml:"serve-frontend"`
-	CMTSDiscoveryInterval int      `yaml:"cmts-discovery-interval"`
-	CMTSDiscoveryCleanup  int      `yaml:"cmts-discovery-cleanup-hours"`
-	CMMacDiscoveryMethod  string   `yaml:"cm-mac-discovery-method"` // "dns" or "db"
+	Nameservers       []string `yaml:"nameservers"`
+	TFTPServer        string   `yaml:"tftp-server"`
+	TFTPMethod        string   `yaml:"tftp-method"`
+	ModemFWTFTPServer string   `yaml:"modem-fw-tftp-server"`
+	HTTPPort          int      `yaml:"http-port"`
+	ServeFrontend     bool     `yaml:"serve-frontend"`
+	// FirmwareUpdateEnabled shows the firmware update controls in the web UI and
+	// accepts update requests. Disabled by default; the update backend is not implemented yet.
+	FirmwareUpdateEnabled bool   `yaml:"firmware-update-enabled"`
+	CMTSDiscoveryInterval int    `yaml:"cmts-discovery-interval"`
+	CMTSDiscoveryCleanup  int    `yaml:"cmts-discovery-cleanup-hours"`
+	CMMacDiscoveryMethod  string `yaml:"cm-mac-discovery-method"` // "dns" or "db"
 	CMMacDiscoveryDNS     struct {
 		DNSPrefix    string `yaml:"dns-prefix"`
 		DNSSuffix    string `yaml:"dns-suffix"`
