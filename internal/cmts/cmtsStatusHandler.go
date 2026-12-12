@@ -34,8 +34,15 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 
 	// Perform SNMP Get for system uptime
 	result, err := snmp.SNMPGet(snmpClient, mib.SysUpTime)
-	if err != nil || len(result.Variables) == 0 {
-		config.LogDebug("status: cmts=%s uptime get error=%v vars=%d", hostname, err, len(result.Variables))
+	var uptime uint32
+	if err == nil {
+		var ok bool
+		if uptime, ok = result.Variables[0].Value.(uint32); !ok { // TimeTicks; e.g. noSuchObject otherwise
+			err = fmt.Errorf("unexpected sysUpTime value %v", result.Variables[0].Value)
+		}
+	}
+	if err != nil {
+		config.LogDebug("status: cmts=%s uptime get error=%v", hostname, err)
 		http.Error(w, "Failed to retrieve system uptime", http.StatusInternalServerError)
 		return
 	}
@@ -65,7 +72,7 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	// Create response
 	response := CMTSStatusResponse{
 		Hostname:   hostname,
-		SysUptime:  result.Variables[0].Value.(uint32),
+		SysUptime:  uptime,
 		ModemCount: modemCounts,
 	}
 

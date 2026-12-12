@@ -3,6 +3,7 @@ package snmp
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -145,6 +146,9 @@ func SNMPGet(snmp *gosnmp.GoSNMP, oid string) (*gosnmp.SnmpPacket, error) {
 	config.LogDebug("Performing SNMP Get on OID %s", namedOID)
 	start := time.Now()
 	result, err := snmp.Get([]string{oid})
+	if err == nil {
+		err = checkBindings(result, []string{oid})
+	}
 	if err != nil {
 		logging.Logger().Error("snmp get failed", slog.String("oid", namedOID), slog.Any("err", err))
 		observeSNMPOperation("get", err, start)
@@ -181,16 +185,86 @@ func SNMPWalk(snmp *gosnmp.GoSNMP, baseOID string) ([]gosnmp.SnmpPDU, error) {
 	return results, nil
 }
 
-// SNMPBulkGet performs an SNMP GETBULK operation for multiple OIDs
-func SNMPBulkGet(snmp *gosnmp.GoSNMP, oids []string) ([]gosnmp.SnmpPDU, error) {
-	config.LogDebug("Performing SNMP Bulk Get on OIDs: %v", formatOIDs(oids))
+// SNMPWalkChecked walks the subtree under baseOID with GETBULK and, unlike gosnmp's Walk/BulkWalk
+// (which end silently on an error status and look like an empty table), fails on an error status, an
+// empty response or an agent that does not advance. It stops at the first OID outside the subtree or at
+// endOfMibView; an empty result means the agent has no rows there.
+func SNMPWalkChecked(snmp *gosnmp.GoSNMP, baseOID string) ([]gosnmp.SnmpPDU, error) {
+	baseName := mib.NameForOID(baseOID)
+	prefix := strings.TrimPrefix(baseOID, ".") + "."
+	reps := snmp.MaxRepetitions
+	if reps == 0 {
+		reps = 10
+	}
+	start := time.Now()
+	var results []gosnmp.SnmpPDU
+	err := func() error {
+		cur := baseOID
+		for range 100 { // bound: a modem channel table needs one or two requests
+			resp, err := snmp.GetBulk([]string{cur}, 0, reps)
+			if err != nil {
+				return err
+			}
+			if resp.Error != gosnmp.NoError {
+				return fmt.Errorf("error status %s (index %d)", resp.Error, resp.ErrorIndex)
+			}
+			if len(resp.Variables) == 0 {
+				return fmt.Errorf("empty response")
+			}
+			for _, v := range resp.Variables {
+				name := strings.TrimPrefix(v.Name, ".")
+				if v.Type == gosnmp.EndOfMibView {
+					return nil
+				}
+				if !oidAfter(name, strings.TrimPrefix(cur, ".")) { // RFC 3416 §4.2.3: always a successor, also past the subtree
+					return fmt.Errorf("OID %s not increasing after %s", v.Name, cur)
+				}
+				if !strings.HasPrefix(name, prefix) {
+					return nil
+				}
+				results = append(results, v)
+				cur = v.Name
+			}
+		}
+		return fmt.Errorf("more than 100 requests")
+	}()
+	if err != nil {
+		logging.Logger().Error("snmp walk failed", slog.String("base_oid", baseName), slog.Any("err", err))
+		observeSNMPOperation("walk", err, start)
+		return nil, err
+	}
+	observeSNMPOperation("walk", nil, start)
+	return results, nil
+}
 
-	// Execute the SNMP GETBULK request
+// oidAfter reports whether dotted OID a sorts after b, numerically.
+func oidAfter(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		if pa[i] != pb[i] {
+			if len(pa[i]) != len(pb[i]) {
+				return len(pa[i]) > len(pb[i])
+			}
+			return pa[i] > pb[i]
+		}
+	}
+	return len(pa) > len(pb)
+}
+
+// SNMPBulkGet sends one SNMP GET for several OIDs (not GETBULK) and returns one binding per OID,
+// in request order. An error status (e.g. tooBig, genErr), a missing binding or a binding for another
+// OID fails the whole request; a missing instance (NoSuchObject/NoSuchInstance) is a binding the
+// caller checks.
+func SNMPBulkGet(snmp *gosnmp.GoSNMP, oids []string) ([]gosnmp.SnmpPDU, error) {
+	config.LogDebug("Performing SNMP Get on OIDs: %v", formatOIDs(oids))
 	start := time.Now()
 	result, err := snmp.Get(oids)
+	if err == nil {
+		err = checkBindings(result, oids)
+	}
 	if err != nil {
 		logging.Logger().Error(
-			"snmp bulk get failed",
+			"snmp multi get failed",
 			slog.Any("err", err),
 			slog.Int("oid_count", len(oids)),
 			slog.Any("oids", formatOIDs(oids)),
@@ -198,17 +272,26 @@ func SNMPBulkGet(snmp *gosnmp.GoSNMP, oids []string) ([]gosnmp.SnmpPDU, error) {
 		observeSNMPOperation("bulk_get", err, start)
 		return nil, err
 	}
-
-	// Store the retrieved SNMP data
-	var results []gosnmp.SnmpPDU
 	for _, variable := range result.Variables {
-		config.LogDebug("SNMP Bulk Get retrieved OID %s with value %v", mib.NameForOID(variable.Name), variable.Value)
-		results = append(results, variable)
+		config.LogDebug("SNMP Get retrieved OID %s with value %v", mib.NameForOID(variable.Name), variable.Value)
 	}
-
-	config.LogDebug("SNMP Bulk Get completed with %d results", len(results))
 	observeSNMPOperation("bulk_get", nil, start)
-	return results, nil
+	return result.Variables, nil
+}
+
+func checkBindings(result *gosnmp.SnmpPacket, oids []string) error {
+	if result.Error != gosnmp.NoError {
+		return fmt.Errorf("error status %s (index %d)", result.Error, result.ErrorIndex)
+	}
+	if len(result.Variables) != len(oids) {
+		return fmt.Errorf("%d bindings for %d OIDs", len(result.Variables), len(oids))
+	}
+	for i, v := range result.Variables {
+		if strings.TrimPrefix(v.Name, ".") != strings.TrimPrefix(oids[i], ".") {
+			return fmt.Errorf("binding %d is %s, requested %s", i+1, v.Name, oids[i])
+		}
+	}
+	return nil
 }
 
 // formatOIDs returns a copy of the OID slice with numeric values replaced by symbolic names.
