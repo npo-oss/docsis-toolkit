@@ -83,11 +83,13 @@
   function lineDataset({ label, points, borderColor = 'rgba(75, 192, 192, 1)', backgroundColor = 'rgba(75, 192, 192, 0.1)', fill = false, tension = 0.4, pointRadius = 0, borderWidth = 1, yAxisID = undefined, spanGaps = false, ...rest }) {
     const normalized = Array.isArray(points) ? points.map((point) => {
       if (!point) return null;
-      if (typeof point.x === 'number' && typeof point.y === 'number') return point;
-      const nx = Number(point.x);
-      const ny = Number(point.y);
-      if (Number.isNaN(nx) || Number.isNaN(ny)) return null;
-      return { x: nx, y: ny };
+      // null means "no value" (backend sends it for NaN/±Inf); Number(null) would plot it as 0
+      const nx = point.x == null ? NaN : Number(point.x);
+      if (!Number.isFinite(nx)) return null;
+      const ny = point.y == null ? NaN : Number(point.y);
+      // keep the position with y null: the line breaks there (spanGaps false) instead of joining neighbours;
+      // other point fields (e.g. a tap or sample number for the tooltip) are kept
+      return { ...point, x: nx, y: !Number.isFinite(ny) ? null : ny };
     }).filter(Boolean) : [];
     return {
       label,
@@ -164,14 +166,14 @@
       if (!ds || !Array.isArray(ds.data)) return;
       ds.data.forEach((point) => {
         if (!point) return;
-        const px = typeof point.x === 'number' ? point.x : Number(point.x);
-        const py = typeof point.y === 'number' ? point.y : Number(point.y);
-        if (!Number.isNaN(px)) {
+        const px = point.x == null ? NaN : Number(point.x); // Number(null) would count as 0
+        const py = point.y == null ? NaN : Number(point.y);
+        if (Number.isFinite(px)) {
           if (px < result.x.min) result.x.min = px;
           if (px > result.x.max) result.x.max = px;
           hasX = true;
         }
-        if (!Number.isNaN(py)) {
+        if (Number.isFinite(py)) {
           if (py < result.y.min) result.y.min = py;
           if (py > result.y.max) result.y.max = py;
           hasY = true;
