@@ -25,6 +25,16 @@ var (
 	DocsPnmBulkUploadControl                                    = registerOID("docsPnmBulkUploadControl", ".1.3.6.1.4.1.4491.2.1.27.1.1.1.4.0")                                   // refer to mib
 	DocsPnmCmUsPreEqFileName                                    = registerOID("docsPnmCmUsPreEqFileName", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.10")                                 // refer to mib
 	DocsPnmCmUsPreEqFileEnable                                  = registerOID("docsPnmCmUsPreEqFileEnable", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.1")                                // refer to mib
+	DocsPnmCmUsPreEqAmpRipplePkToPk                             = registerOID("docsPnmCmUsPreEqAmpRipplePkToPk", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.2")                           // refer to mib
+	DocsPnmCmUsPreEqAmpRippleRms                                = registerOID("docsPnmCmUsPreEqAmpRippleRms", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.3")                              // refer to mib
+	DocsPnmCmUsPreEqAmpSlope                                    = registerOID("docsPnmCmUsPreEqAmpSlope", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.4")                                  // refer to mib
+	DocsPnmCmUsPreEqGrpDelayRipplePkToPk                        = registerOID("docsPnmCmUsPreEqGrpDelayRipplePkToPk", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.5")                      // refer to mib
+	DocsPnmCmUsPreEqGrpDelayRippleRms                           = registerOID("docsPnmCmUsPreEqGrpDelayRippleRms", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.6")                         // refer to mib
+	DocsPnmCmUsPreEqPreEqCoAdjStatus                            = registerOID("docsPnmCmUsPreEqPreEqCoAdjStatus", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.7")                          // refer to mib
+	DocsPnmCmUsPreEqMeasStatus                                  = registerOID("docsPnmCmUsPreEqMeasStatus", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.8")                                // refer to mib
+	DocsPnmCmUsPreEqAmpMean                                     = registerOID("docsPnmCmUsPreEqAmpMean", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.11")                                  // refer to mib
+	DocsPnmCmUsPreEqGrpDelaySlope                               = registerOID("docsPnmCmUsPreEqGrpDelaySlope", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.12")                            // refer to mib
+	DocsPnmCmUsPreEqGrpDelayMean                                = registerOID("docsPnmCmUsPreEqGrpDelayMean", ".1.3.6.1.4.1.4491.2.1.27.1.2.10.1.13")                             // refer to mib
 	DocsIf31CmUsOfdmaChanPreEqEnabled                           = registerOID("docsIf31CmUsOfdmaChanPreEqEnabled", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.11")                          // refer to mib
 	DocsIf31CmUsOfdmaChanTxPower                                = registerOID("docsIf31CmUsOfdmaChanTxPower", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.10")                               // refer to mib
 	DocsIf31CmUsOfdmaChanSubcarrierZeroFreq                     = registerOID("docsIf31CmUsOfdmaChanSubcarrierZeroFreq", ".1.3.6.1.4.1.4491.2.1.28.1.13.1.2")                     // Hz
@@ -48,6 +58,7 @@ var (
 	DocsIfUpChannelId                                           = registerOID("docsIfUpChannelId", ".1.3.6.1.2.1.10.127.1.1.2.1.1")                                               // https://oidref.com/1.3.6.1.2.1.10.127.1.1.2.1.1
 	DocsIfUpChannelFrequency                                    = registerOID("docsIfUpChannelFrequency", ".1.3.6.1.2.1.10.127.1.1.2.1.2")                                        // https://oidref.com/1.3.6.1.2.1.10.127.1.1.2.1.2
 	DocsIfUpChannelWidth                                        = registerOID("docsIfUpChannelWidth", ".1.3.6.1.2.1.10.127.1.1.2.1.3")                                            // https://oidref.com/1.3.6.1.2.1.10.127.1.1.2.1.3
+	DocsIfUpChannelPreEqEnable                                  = registerOID("docsIfUpChannelPreEqEnable", ".1.3.6.1.2.1.10.127.1.1.2.1.19")                                     // TruthValue; at the CM: pre-EQ data received in a RNG-RSP since the last MAC reinit (RFC 4546)
 	DocsIfUpChannelModulationProfile                            = registerOID("docsIfUpChannelModulationProfile", ".1.3.6.1.2.1.10.127.1.1.2.1.4")                                // https://oidref.com/1.3.6.1.2.1.10.127.1.1.2.1.4
 	DocsIf3CmStatusUsTxPower                                    = registerOID("docsIf3CmStatusUsTxPower", ".1.3.6.1.4.1.4491.2.1.20.1.2.1.1")                                     // https://oidref.com/1.3.6.1.4.1.4491.2.1.20.1.2.1.1
 	DocsIf3CmStatusUsEqData                                     = registerOID("docsIf3CmStatusUsEqData", ".1.3.6.1.4.1.4491.2.1.20.1.2.1.6")                                      // https://oidref.com/1.3.6.1.4.1.4491.2.1.20.1.2.1.6
