@@ -4,9 +4,9 @@
 // Fetch modem status, load spectrum data, and render the downstream chart.
 function fetchModemDsSpectrum(modemId) {
     const chartContainerId = "dsSpectrumChartContainer";
+    modemUi.showSpinner(chartContainerId);
     modemUi.loadStatus(modemId, { tableId: "dsSpectrumStatusTable" })
         .then(() => {
-            modemUi.showSpinner(chartContainerId);
             return api.getSpectrum(modemId)
                 .then((spectrumData) => {
                     const combinedSpectrumData = [];
@@ -29,7 +29,7 @@ function fetchModemDsSpectrum(modemId) {
         })
         .catch((error) => {
             if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-            console.error('Error fetching modem status:', error);
+            modemUi.renderError(chartContainerId, 'Could not read modem status.', error);
         });
 }
 

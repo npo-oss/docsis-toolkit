@@ -60,6 +60,26 @@
     });
   }
 
+  // Destroy the Chart.js charts inside el before its content is replaced; Chart.js keeps them otherwise.
+  function releaseCharts(el) {
+    if (!el || !window.Chart) return;
+    el.querySelectorAll('canvas').forEach((c) => {
+      const chart = window.Chart.getChart(c);
+      if (chart) chart.destroy();
+    });
+  }
+
+  // Dispose the Bootstrap tooltips inside el before its content is replaced: Bootstrap keeps the instances,
+  // and a shown tooltip sits in <body>, where it would stay on the page.
+  function releaseTooltips(el) {
+    const BS = window.bootstrap;
+    if (!el || !BS || !BS.Tooltip) return;
+    el.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((e) => {
+      const t = BS.Tooltip.getInstance(e);
+      if (t) t.dispose();
+    });
+  }
+
   // Replace a container with an error message (supports tables as well).
   // err (optional): its message, e.g. the backend's error text, is appended to text.
   function renderError(target, text, err) {
@@ -80,6 +100,7 @@
       tbody.appendChild(tr);
       return;
     }
+    releaseCharts(el);
     el.innerHTML = '';
     if (text) {
       const p = document.createElement('p');
@@ -94,6 +115,7 @@
   function showSpinner(target) {
     const el = getElement(target);
     if (!el || !window.dom || typeof window.dom.spinner !== 'function') return el;
+    releaseCharts(el);
     el.innerHTML = '';
     el.classList.add('position-relative');
 
@@ -121,6 +143,7 @@
   function ensureCanvas(container, canvasId) {
     const el = getElement(container);
     if (!el) return null;
+    releaseCharts(el);
     el.innerHTML = '';
     el.classList.remove('position-relative');
     const canvas = document.createElement('canvas');
@@ -130,7 +153,8 @@
   }
 
   // Fetch modem status once and wire the results into a supplied table.
-  function loadStatus(modemId, { tableId, statusSet = 'basic', errorMessage = 'Error fetching modem status. Please try again.', silent = false } = {}) {
+  // isCurrent (optional): checked before the table is written, so a late response of a superseded fetch is dropped.
+  function loadStatus(modemId, { tableId, statusSet = 'basic', errorMessage = 'Error fetching modem status. Please try again.', silent = false, isCurrent = () => true } = {}) {
     if (!window.api || typeof window.api.getStatus !== 'function') {
       return Promise.reject(new Error('api.getStatus unavailable'));
     }
@@ -152,15 +176,13 @@
     }
     return window.api.getStatus(modemId)
       .then((data) => {
-        if (table) window.dom.setTableRows(table, statusRows(data, statusSet));
+        if (table && isCurrent()) window.dom.setTableRows(table, statusRows(data, statusSet));
         return data;
       })
       .catch((err) => {
-        if (window.api && typeof window.api.isAbort === 'function' && window.api.isAbort(err)) {
-          // Ignore aborted requests
-          return;
-        }
-        if (!silent && table) renderError(table, errorMessage, err);
+        // aborted: rethrow without an error in the table, so no caller goes on to capture after a cancel
+        if (window.api && typeof window.api.isAbort === 'function' && window.api.isAbort(err)) throw err;
+        if (!silent && table && isCurrent()) renderError(table, errorMessage, err);
         throw err;
       });
   }
@@ -180,10 +202,6 @@
 
     return function onSubmit(event) {
       if (event) event.preventDefault();
-      if (window.api && typeof window.api.bumpScope === 'function') {
-        // Cancel any in-flight requests for this page before issuing a new fetch
-        window.api.bumpScope();
-      }
       const input = document.getElementById(inputId);
       let modemId = input ? input.value.trim() : '';
       const normalized = normalizeModemId(modemId);
@@ -193,9 +211,16 @@
         window.alert(alertMessage);
         return;
       }
+      if (window.api && typeof window.api.bumpScope === 'function') {
+        // Cancel any in-flight requests for this page before issuing a new fetch
+        window.api.bumpScope();
+      }
+      const before = window.location.hash;
       if (updateUrl && typeof window.updateUrlWithModemID === 'function') {
         window.updateUrlWithModemID(modemId);
       }
+      // A changed URL re-renders the page and auto-fetches it (hashchange); fetching here too would capture twice.
+      if (window.location.hash !== before) return;
       handler(modemId, { event, input });
     };
   }
@@ -217,6 +242,8 @@
     loadStatus,
     showSpinner,
     ensureCanvas,
+    releaseCharts,
+    releaseTooltips,
     renderError,
   };
 })();

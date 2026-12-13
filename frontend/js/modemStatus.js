@@ -5,6 +5,7 @@
 function fetchModemStatus(modemId) {
     modemUi.loadStatus(modemId, { tableId: "modemStatusTable", statusSet: 'detailed' })
         .catch(error => {
+            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
             console.error('Error fetching modem status:', error);
         });
 }

@@ -36,6 +36,7 @@ tidy:
 # Test the project
 test: generate
 	go test ./...
+	node --test test/frontend/*.test.mjs
 
 # Security checks (gosec v2.30.0, govulncheck v1.11.0). Generated sqlc code is excluded;
 # remaining false positives carry a "#nosec <rule> -- reason" comment.

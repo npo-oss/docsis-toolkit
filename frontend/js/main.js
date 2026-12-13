@@ -586,22 +586,13 @@ function getHashParams() {
     return null;
 }
 
-function setHashParams(params) {
-    const p = params instanceof URLSearchParams ? params : new URLSearchParams(params || {});
-    const newHash = `#?${p.toString()}`;
-    if (window.location.hash === newHash) return;
-    window.location.hash = newHash;
-}
-
 function migrateSearchToHash() {
     const hash = window.location.hash;
     const search = window.location.search;
     if (!hash && search && search.includes('page=')) {
+        // replaceState only: setting location.hash would fire a hashchange and initialize the page a second time
         const params = new URLSearchParams(search);
-        // prefer hash-based navigation; replace URL without reloading
-        setHashParams(params);
-        const cleanUrl = window.location.pathname + window.location.hash;
-        history.replaceState(null, '', cleanUrl);
+        history.replaceState(null, '', `${window.location.pathname}#?${params.toString()}`);
     }
 }
 
@@ -652,17 +643,24 @@ function parseLocation() {
     return { page, modemID, autoFetch };
 }
 
+let renderGeneration = 0;
+
 function renderPage(pageKey, modemID, autoFetch) {
+    const generation = ++renderGeneration;
     const config = PAGE_CONFIG[pageKey] || PAGE_CONFIG[DEFAULT_PAGE];
     const contentSection = document.getElementById("contentSection");
     if (!contentSection) return;
 
     // Cancel all pending requests from previous page and create a fresh scope
     if (window.api && typeof window.api.setScope === 'function') {
-        window.api.setScope(`page:${pageKey}`);
+        window.api.setScope(`page:${generation}`);
     }
 
     const html = config.render ? config.render() : "";
+    if (window.modemUi) {
+        window.modemUi.releaseCharts(contentSection);
+        window.modemUi.releaseTooltips(contentSection);
+    }
     contentSection.innerHTML = html;
 
     const inputId = config.inputId || "modemId";
@@ -672,6 +670,7 @@ function renderPage(pageKey, modemID, autoFetch) {
     }
 
     const afterLoad = () => {
+        if (generation !== renderGeneration) return; // the script arrived after the user moved on
         attachPageHandlers(config);
         maybeAutoFetch(config, modemID, autoFetch);
     };

@@ -4,9 +4,9 @@
 // Load modem status, fetch MER data, and render the combined chart view.
 function fetchModemOfdmMer(modemId) {
     const chartContainerId = "ofdmMerChartContainer";
+    modemUi.showSpinner(chartContainerId);
     modemUi.loadStatus(modemId, { tableId: "ofdmMerStatusTable" })
         .then(() => {
-            modemUi.showSpinner(chartContainerId);
             return api.getOfdmMer(modemId)
                 .then((ofdmMerData) => {
                     modemUi.ensureCanvas(chartContainerId, 'ofdmMerChart');
@@ -20,7 +20,7 @@ function fetchModemOfdmMer(modemId) {
         })
         .catch((error) => {
             if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-            console.error('Error fetching modem status:', error);
+            modemUi.renderError(chartContainerId, 'Could not read modem status.', error);
         });
 }
 

@@ -71,7 +71,17 @@
     const url = qs ? `/api/modem/${encodeURIComponent(id)}/spectrum?${qs}` : `/api/modem/${encodeURIComponent(id)}/spectrum`;
     return request(url, { method: 'GET' });
   };
-  api.getOfdmaPreEq = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmapreeq`);
+  // A page change cannot cancel an upload on the modem. Reuse its request
+  // on resubmit and release it as soon as the capture settles.
+  const captures = new Map();
+  api.getOfdmaPreEq = (id) => {
+    if (!captures.has(id)) {
+      const signal = new AbortController().signal;
+      captures.set(id, request(`/api/modem/${encodeURIComponent(id)}/ofdmapreeq`, { signal })
+        .finally(() => captures.delete(id)));
+    }
+    return captures.get(id);
+  };
   api.getAtdmaPreEq = (id) => request(`/api/modem/${encodeURIComponent(id)}/atdmapreeq`);
   api.getOfdmConst = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmconst`);
   api.getOfdmMer = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmdsmer`);
