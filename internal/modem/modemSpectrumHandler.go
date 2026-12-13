@@ -75,7 +75,7 @@ type BulkResult struct {
 }
 
 // BulkError describes a single modem failure.
-// Reason is "offline", "unresolved", "timeout" or "failed".
+// Reason is "offline", "unresolved", "timeout", "busy" (another PNM capture runs on the modem) or "failed".
 type BulkError struct {
 	ModemID string `json:"modem_id"`
 	Reason  string `json:"reason"`
@@ -109,6 +109,13 @@ type BulkResponse struct {
 // ModemSpectrumHandler handles requests to retrieve DS Spectrum data
 func ModemSpectrumHandler(w http.ResponseWriter, r *http.Request, modemID string, forcetftp bool, setup SpectrumSetup) {
 	logger := logging.Logger().With(slog.String("modem_id", modemID))
+
+	release, ok := acquirePnmCapture(modemID)
+	if !ok {
+		http.Error(w, errPnmCaptureBusy.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	defer release()
 
 	snmpClient, err := snmp.NewSNMPWriteClient(modemID, &config.Config.Default)
 	if err != nil {
@@ -195,6 +202,12 @@ func ModemSpectrumBulkHandler(w http.ResponseWriter, r *http.Request, req BulkRe
 			}
 			defer release(bulkSlots)
 
+			releaseCapture, ok := acquirePnmCapture(t.Addr)
+			if !ok {
+				out <- outcome{idx: i, err: &BulkError{ModemID: t.ID, Reason: "busy", Error: errPnmCaptureBusy.Error()}}
+				return
+			}
+			defer releaseCapture()
 			fail := func(msg string) { out <- outcome{idx: i, err: &BulkError{ModemID: t.ID, Reason: "failed", Error: msg}} }
 			snmpClient, err := snmp.NewSNMPWriteClient(t.Addr, &config.Config.Default)
 			if err != nil {

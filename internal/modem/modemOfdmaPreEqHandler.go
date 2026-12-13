@@ -64,6 +64,13 @@ type ModemOfdmaPreEqResponse struct {
 
 // ModemOfdmaPreEqHandler handles requests to retrieve OFDMA Pre-Equalization data
 func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID string) {
+	release, ok := acquirePnmCapture(modemID)
+	if !ok {
+		http.Error(w, errPnmCaptureBusy.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	defer release()
+
 	// Initialize SNMP client
 	snmpClient, err := snmp.NewSNMPWriteClient(modemID, &config.Config.Default)
 	if err != nil {

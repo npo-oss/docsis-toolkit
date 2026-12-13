@@ -47,6 +47,12 @@ type ModemOfdmMerResponse struct {
 
 // Modem OFDM Mer
 func ModemOfdmMerHandler(w http.ResponseWriter, r *http.Request, modemID string) {
+	release, ok := acquirePnmCapture(modemID)
+	if !ok {
+		http.Error(w, errPnmCaptureBusy.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	defer release()
 	// Initialize SNMP client
 	snmpClient, err := snmp.NewSNMPWriteClient(modemID, &config.Config.Default)
 	if err != nil {

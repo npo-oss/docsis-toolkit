@@ -2,6 +2,8 @@ package modem
 
 import (
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
@@ -63,6 +65,21 @@ func TestPnmReadiness(t *testing.T) {
 		d, ready := pnmReady(c)
 		if ready != (tc.code == 0) || d.code != tc.code {
 			t.Errorf("%+v: %v, %v", tc, d, ready)
+		}
+	}
+}
+
+func TestCaptureBusy(t *testing.T) {
+	release, ok := acquirePnmCapture("192.0.2.1")
+	if !ok {
+		t.Fatal("first capture blocked")
+	}
+	defer release()
+	for _, handler := range []func(http.ResponseWriter, *http.Request, string){ModemOfdmaPreEqHandler, ModemOfdmConstHandler, ModemOfdmMerHandler} {
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest("GET", "/", nil), "::ffff:192.0.2.1")
+		if w.Code != 503 {
+			t.Fatalf("second capture status %d", w.Code)
 		}
 	}
 }
