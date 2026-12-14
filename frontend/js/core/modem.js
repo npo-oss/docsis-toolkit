@@ -17,7 +17,6 @@
       { key: 'sys_descr', label: 'System description' },
       { key: 'cmts_hostname', label: 'CMTS' },
       { key: 'cmts_md_name', label: 'Mac-Domain Interface' },
-      { key: 'cmts_us_name', label: 'US Channel' },
       { key: 'docs_if_docsis_base_capability', label: 'Version' },
     ],
     detailed: [
@@ -35,7 +34,6 @@
       { key: 'docs_if_docsis_base_capability', label: 'DOCSIS version' },
       { key: 'cmts_hostname', label: 'CMTS' },
       { key: 'cmts_md_name', label: 'Mac-Domain Interface' },
-      { key: 'cmts_us_name', label: 'US Channel' },
     ],
   };
 

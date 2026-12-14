@@ -36,6 +36,8 @@ func FetchPNMFile(ctx context.Context, fileName string) (fileData []byte, err er
 
 	switch tftpMethod {
 	case "http":
+		ctx, cancel := context.WithTimeoutCause(ctx, 60*time.Second, ErrTimeout)
+		defer cancel()
 		for {
 			fileData, err = downloadPNMFile(ctx, tftpServer, fileName)
 			if err == nil {
@@ -44,17 +46,16 @@ func FetchPNMFile(ctx context.Context, fileName string) (fileData []byte, err er
 			if errors.Is(err, errCaptureTooLarge) {
 				return nil, err
 			}
-			if time.Since(start) > 60*time.Second {
-				return nil, fmt.Errorf("error downloading file: %v", err)
-			}
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, fmt.Errorf("%w: last download error: %v", context.Cause(ctx), err)
 			case <-time.After(pollInterval):
 			}
 		}
 
 	case "local":
+		ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, ErrTimeout)
+		defer cancel()
 		// The external TFTP server creates the file when the upload starts, so wait until
 		// its size is unchanged on two consecutive polls (200 ms) before reading it.
 		// shortcut: a transfer that stalls longer than 200 ms is read truncated and the parsers reject it; raise localStablePolls if that happens.
@@ -72,12 +73,9 @@ func FetchPNMFile(ctx context.Context, fileName string) (fileData []byte, err er
 				}
 				lastSize = fi.Size()
 			}
-			if time.Since(start) > 10*time.Second {
-				return nil, fmt.Errorf("file not complete in local directory after 10 seconds")
-			}
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, context.Cause(ctx)
 			case <-time.After(pollInterval):
 			}
 		}

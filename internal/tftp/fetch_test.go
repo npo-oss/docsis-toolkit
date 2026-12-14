@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/npo-oss/docsis-toolkit/config"
@@ -94,6 +95,29 @@ func TestCanceledCapture(t *testing.T) {
 			if _, err := FetchPNMFile(ctx, "missing.pnm"); !errors.Is(err, context.Canceled) {
 				t.Fatal(err)
 			}
+		})
+	}
+}
+
+type stalledDownload struct{}
+
+func (stalledDownload) RoundTrip(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+func TestCaptureWaitTimeout(t *testing.T) {
+	for _, method := range []string{"local", "http", "internal"} {
+		t.Run(method, func(t *testing.T) {
+			setMethod(t, method, "example.invalid")
+			synctest.Test(t, func(t *testing.T) {
+				prev := pnmHTTPClient
+				pnmHTTPClient = &http.Client{Transport: stalledDownload{}}
+				defer func() { pnmHTTPClient = prev }()
+				if _, err := FetchPNMFile(t.Context(), "missing.pnm"); !errors.Is(err, ErrTimeout) {
+					t.Fatal(err)
+				}
+			})
 		})
 	}
 }

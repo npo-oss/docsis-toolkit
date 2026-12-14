@@ -15,7 +15,6 @@ import (
 	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
-	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
@@ -36,16 +35,16 @@ type ModemStatus struct {
 	Model                      *string `json:"model"`
 }
 
-// ModemStatusResponse is the final response embedding SNMP status and modem location.
+// Status includes inventory fields only. Live upstream details require a location lookup.
 type ModemStatusResponse struct {
 	ModemStatus
-	*modemLocator.ModemLocation
-	CmMac *string `json:"cm_mac"`
+	CmMac         *string `json:"cm_mac"`
+	CMTSHostname  *string `json:"cmts_hostname"`
+	CMTSIndex     *int64  `json:"cmts_modem_index"`
+	CMTSMdIfIndex *int64  `json:"cmts_md_index"`
+	CMTSMdIfName  *string `json:"cmts_md_name"`
 }
 
-// ModemStatusHandler handles the HTTP request.
-// It retrieves SNMP status via FetchModemStatus, then queries the database for the modem location,
-// and combines both pieces into a final response.
 func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) {
 	startcomplete := time.Now()
 	// Create SNMP client.
@@ -63,9 +62,7 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 		return
 	}
 
-	// --- Database Lookup for Modem ---
-	var location *modemLocator.ModemLocation
-	var cmMAC *string
+	response := ModemStatusResponse{ModemStatus: status}
 	database, err := db.OpenReadDB("docsis-toolkit.db")
 	if err != nil {
 		config.LogDebug("DB connection error: %v", err)
@@ -76,29 +73,21 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 		if err != nil {
 			config.LogDebug("Failed to retrieve modem from DB: %v", err)
 		} else {
-			location = &modemLocator.ModemLocation{
-				CMTSHostname:  modemRow.CmtsHostname,
-				CMTSIndex:     int(modemRow.CmtsCmID),
-				CMTSMdIfIndex: int(modemRow.CmtsMdIfIndex),
-				CMTSMdIfName:  modemRow.CmtsMdIfName,
+			response.CMTSHostname = &modemRow.CmtsHostname
+			response.CMTSIndex = &modemRow.CmtsCmID
+			response.CMTSMdIfIndex = &modemRow.CmtsMdIfIndex
+			if modemRow.CmtsMdIfName != "" {
+				response.CMTSMdIfName = &modemRow.CmtsMdIfName
 			}
 			if b, err := hex.DecodeString(modemRow.CmMac); err == nil && len(b) == 6 {
-				cmMAC = new(parseMAC(b))
+				response.CmMac = new(parseMAC(b))
 			}
 		}
-	}
-	// --- End DB Lookup ---
-
-	// Build final response embedding SNMP status and DB–derived location.
-	finalResponse := ModemStatusResponse{
-		ModemStatus:   status,
-		ModemLocation: location,
-		CmMac:         cmMAC,
 	}
 	config.LogDebug("ModemStatusHandler took: %v for %s", time.Since(startcomplete), modemID)
 	// Send JSON response.
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(finalResponse); err != nil {
+	if err := json.NewEncoder(w).Encode(response); err != nil {
 		logging.Logger().Error("failed to encode modem status response", slog.Any("err", err))
 		httpjson.Error(w, http.StatusInternalServerError, "Failed to send response")
 	}

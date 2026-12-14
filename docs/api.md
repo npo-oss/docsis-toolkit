@@ -53,15 +53,15 @@ An application error looks like `{"code":"invalid_request","message":"modulation
 
 Multi-channel and bulk operations report individual outcomes with HTTP 200, including when every attempted item failed. Inspect each error before using measurements. A failed discovery or setup that prevents the operation itself returns an HTTP error. A missing readiness object means readiness is unknown. An empty successful channel list explains normal unavailability in `unavailable`.
 
-Keep the service on a trusted network. Operators can select arbitrary reachable IPs or hostnames. The browser origin check provides no authentication for scripts. Exporter-toolkit or an authenticating reverse proxy may return its own 401 challenge before routing. With `--web.config-metrics-only`, the application listener stays unauthenticated over HTTP. Restrict its reachability separately. Preserve the request method, body, origin headers and path through proxies and allow time for synchronous captures.
+Keep the service on a trusted network. Operators can select arbitrary reachable IPs or hostnames. The browser origin check provides no authentication for scripts. Exporter-toolkit or an authenticating reverse proxy may return its own 401 challenge before routing. With `--web.config-metrics-only`, the application listener stays unauthenticated over HTTP. Restrict its reachability separately. When Fetch Metadata is missing, Go checks the Origin host against the request Host for POSTs. Preserve Host, Origin, Sec-Fetch-Site, method, body and path through proxies and allow time for synchronous captures.
 
 ### Modem reads
 
-Under `/api/v1/modems/{id}`, use an IP, hostname or MAC. MAC lookup uses the inventory or configured DNS format. GET endpoints are `status`, `location`, `firmware`, `rf-channels` and `atdma-preeq`. Status includes inventory location when known. Location performs a live CMTS lookup. Firmware lists eligible catalogue entries only. RF rows use interface indices. CMTS measurements are optional and matched by nonzero center frequency. The receive delta is relative to the configured target.
+Under `/api/v1/modems/{id}`, use an IP, hostname or MAC. MAC lookup uses the inventory or configured DNS format. GET endpoints are `status`, `location`, `firmware`, `rf-channels` and `atdma-preeq`. Status includes inventory CMTS and MAC domain fields when known. Only the live location lookup returns `cmts_us_index`, `cmts_us_name` and `last_cm_status_change_ticks` inside `modem_location`. Firmware lists eligible catalogue entries only. RF rows use interface indices. CMTS measurements are optional and matched by nonzero center frequency. The receive delta is relative to the configured target.
 
 ### Spectrum
 
-POST to `/api/v1/modems/{id}/captures/spectrum` with optional `force_tftp` (default false) and `setup`. SNMP returns segment measurements. The file path also supplies PNM metadata. Each `spectrum_analysis_data` entry contains `spectrum_data` points with `mhz` and `dbmv`.
+POST to `/api/v1/modems/{id}/captures/spectrum` with optional `force_tftp` (default false) and `setup`. SNMP returns segment measurements. The file path also supplies PNM metadata. Version 1 files may contain fewer bins than configured. Use the returned points for actual coverage. A file wait expiring returns HTTP 504 for single spectrum requests and `timeout` for the affected bulk item. Each `spectrum_analysis_data` entry contains `spectrum_data` points with `mhz` and `dbmv`.
 
 | Setup field | Default | Accepted values |
 | --- | ---: | --- |

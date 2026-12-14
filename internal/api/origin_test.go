@@ -8,21 +8,31 @@ import (
 
 func TestSameOriginOnly(t *testing.T) {
 	h := SameOriginOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	for site, want := range map[string]int{
-		"":            http.StatusOK,
-		"same-origin": http.StatusOK,
-		"none":        http.StatusOK,
-		"same-site":   http.StatusForbidden,
-		"cross-site":  http.StatusForbidden,
+	for _, tc := range []struct {
+		method, site, origin string
+		want                 int
+	}{
+		{"GET", "cross-site", "", 403},
+		{"POST", "same-site", "", 403},
+		{"POST", "cross-site", "", 403},
+		{"POST", "same-origin", "", 200},
+		{"POST", "none", "", 200},
+		{"POST", "", "", 200},
+		{"POST", "", "https://tool.example", 200},
+		{"POST", "", "https://other.example", 403},
+		{"POST", "", "null", 403},
 	} {
-		r := httptest.NewRequest(http.MethodPost, "/api/v1/modems/192.0.2.1/captures/ofdm-rxmer", nil)
-		if site != "" {
-			r.Header.Set("Sec-Fetch-Site", site)
+		r := httptest.NewRequest(tc.method, "https://tool.example/", nil)
+		if tc.site != "" {
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+		}
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)
-		if rec.Code != want {
-			t.Errorf("Sec-Fetch-Site %q: status %d, want %d", site, rec.Code, want)
+		if rec.Code != tc.want {
+			t.Errorf("%+v: got %d", tc, rec.Code)
 		}
 	}
 }

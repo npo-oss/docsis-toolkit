@@ -273,10 +273,8 @@ func parseSpectrumRows(rows []gosnmp.SnmpPDU, setup SpectrumSetup) (SpectrumAnal
 }
 
 func ParseSpectrumAnalysisFile(data []byte) (SpectrumAnalysisData, error) {
-	// Step 2: Create a buffer for binary reading
 	buffer := bytes.NewBuffer(data)
 
-	// Step 3: Parse the header
 	var header struct {
 		FileType                     uint32
 		MajorVersion                 uint8
@@ -297,48 +295,46 @@ func ParseSpectrumAnalysisFile(data []byte) (SpectrumAnalysisData, error) {
 		return SpectrumAnalysisData{}, fmt.Errorf("failed to parse header: %w", err)
 	}
 
-	// Validate file type
-	if header.FileType != 0x504E4E09 {
-		return SpectrumAnalysisData{}, fmt.Errorf("unexpected file type: %x", header.FileType)
+	if header.FileType != 0x504E4E09 || header.MajorVersion != 1 {
+		return SpectrumAnalysisData{}, errors.New("unexpected spectrum file type or version")
 	}
-
-	// Step 4: Calculate precomputed values
+	first, last, span := header.FirstSegmentCenterFrequency, header.LastSegmentCenterFrequency, header.SegmentFrequencySpan
+	if first == 0 || last < first || span == 0 {
+		return SpectrumAnalysisData{}, errors.New("invalid spectrum frequency range")
+	}
 	numBinsPerSegment := int(header.NumBinsPerSegment)
-	if numBinsPerSegment < 2 || numBinsPerSegment > 2048 || header.SegmentFrequencySpan == 0 || header.LengthOfSpectrumAnalysisData == 0 || header.LengthOfSpectrumAnalysisData%(2*uint32(header.NumBinsPerSegment)) != 0 ||
+	if numBinsPerSegment < 2 || numBinsPerSegment > 2048 || buffer.Len() == 0 || buffer.Len()%2 != 0 ||
 		uint64(header.LengthOfSpectrumAnalysisData) != uint64(buffer.Len()) { // #nosec G115 -- Len() is never negative
-		return SpectrumAnalysisData{}, fmt.Errorf("invalid spectrum bins or payload length")
+		return SpectrumAnalysisData{}, errors.New("invalid spectrum bins or payload length")
 	}
-	numBins := int(header.LengthOfSpectrumAnalysisData / 2) // 2 bytes per amplitude value
-	binSpacing := float64(header.SegmentFrequencySpan) / float64(numBinsPerSegment-1)
-	firstFrequencyHz := float64(header.FirstSegmentCenterFrequency) - float64(header.SegmentFrequencySpan)/2
-	segmentSpanHz := float64(header.SegmentFrequencySpan)
+	numBins := buffer.Len() / 2
+	// CM-OSSI D.2.4 permits a truncated prefix, but no segment beyond the last center.
+	lastSegment := (numBins - 1) / numBinsPerSegment
+	if int64(lastSegment) > int64((last-first)/span) {
+		return SpectrumAnalysisData{}, errors.New("spectrum data exceeds frequency range")
+	}
+	binSpacing := float64(span) / float64(numBinsPerSegment-1)
+	firstFrequencyHz := float64(first) - float64(span)/2
 
-	// Step 5: Read all bin amplitude data in one go
 	rawBinData := make([]int16, numBins)
 	if err := binary.Read(buffer, binary.BigEndian, rawBinData); err != nil {
 		return SpectrumAnalysisData{}, fmt.Errorf("failed to read bin amplitude data: %w", err)
 	}
 
-	// Step 6: Preallocate output data
 	binAmplitudeData := make([]SpectrumData, numBins)
 
-	// Step 7: Calculate frequencies and populate spectrum data
 	for i := 0; i < numBins; i++ {
-		// Calculate the segment and bin offset
 		segmentIndex := i / numBinsPerSegment
 		binIndex := i % numBinsPerSegment
 
-		// Precompute frequency and round
-		frequencyMHz := math.Round((firstFrequencyHz+float64(segmentIndex)*segmentSpanHz+float64(binIndex)*binSpacing)/1e3) / 1000
+		frequencyMHz := math.Round((firstFrequencyHz+float64(segmentIndex)*float64(span)+float64(binIndex)*binSpacing)/1e3) / 1000
 
-		// Populate the data directly into the preallocated slice
 		binAmplitudeData[i] = SpectrumData{
 			FrequencyMHz:  frequencyMHz,
 			AmplitudeDBmV: float64(rawBinData[i]) / 100.0, // Convert hundredths of dB to dB
 		}
 	}
 
-	// Step 8: Construct and return SpectrumAnalysisData
 	return SpectrumAnalysisData{
 		SpectrumFileMetadata: &SpectrumFileMetadata{
 			FileType:                     header.FileType,

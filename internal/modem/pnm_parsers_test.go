@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
@@ -55,13 +54,35 @@ func TestConstellationSamples(t *testing.T) {
 	}
 }
 
-func TestSpectrumRejectsTruncatedBinaryPayload(t *testing.T) {
-	data := make([]byte, 39)
-	binary.BigEndian.PutUint32(data[:4], 0x504E4E09)
-	binary.BigEndian.PutUint16(data[29:31], 2)
-	binary.BigEndian.PutUint32(data[35:39], 4)
-	if _, err := ParseSpectrumAnalysisFile(data); err == nil || !strings.Contains(err.Error(), "payload length") {
-		t.Fatalf("unexpected error: %v", err)
+func TestSpectrumFileBounds(t *testing.T) {
+	// Two bins per segment. A second segment starts at 106 MHz.
+	for _, tc := range []struct {
+		major   byte
+		last    uint32
+		length  uint32
+		payload int
+		wantOK  bool
+	}{
+		{1, 100e6, 4, 4, true},
+		{2, 100e6, 4, 4, false},
+		{1, 94e6, 4, 4, false},
+		{1, 100e6, 4, 2, false},
+		{1, 100e6, 3, 3, false},
+		{1, 100e6, 6, 6, false},
+		{1, 106e6, 6, 6, true},
+	} {
+		data := make([]byte, 39+tc.payload)
+		binary.BigEndian.PutUint32(data, 0x504E4E09)
+		data[4] = tc.major
+		binary.BigEndian.PutUint32(data[17:], 100e6)
+		binary.BigEndian.PutUint32(data[21:], tc.last)
+		binary.BigEndian.PutUint32(data[25:], 6e6)
+		binary.BigEndian.PutUint16(data[29:], 2)
+		binary.BigEndian.PutUint32(data[35:], tc.length)
+		got, err := ParseSpectrumAnalysisFile(data)
+		if (err == nil) != tc.wantOK || err == nil && len(got.BinAmplitudeData) != tc.payload/2 {
+			t.Errorf("%+v: %d bins, %v", tc, len(got.BinAmplitudeData), err)
+		}
 	}
 }
 
@@ -89,7 +110,7 @@ func TestSpectrumParsesValidBinaryFile(t *testing.T) {
 		First, Last, Span  uint32
 		NumBins, ENBW, Win uint16
 		Length             uint32
-	}{FileType: 0x504E4E09, ChannelID: 7, MAC: [6]byte{0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF},
+	}{FileType: 0x504E4E09, Major: 1, ChannelID: 7, MAC: [6]byte{0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF},
 		First: 100e6, Last: 106e6, Span: 6e6, NumBins: 4, Length: 8 * 2}
 	amplitudes := []int16{-150, -100, -50, 0, 50, 100, 150, 3275}
 
