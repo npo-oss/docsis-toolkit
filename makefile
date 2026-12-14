@@ -1,6 +1,10 @@
 # Variables
 BINARY_NAME=docsis-toolkit
 BUILD_DIR=./cmd/docsis-toolkit
+VERSION ?= dev
+COMMIT ?= unknown
+API = github.com/npo-oss/docsis-toolkit/internal/api
+LDFLAGS = -s -w -X $(API).version=$(VERSION) -X $(API).commit=$(COMMIT)
 
 .PHONY: all build release generate clean run tidy test sec help
 
@@ -9,13 +13,13 @@ all: build
 
 # Build the project
 build: generate
-	go build -trimpath -buildvcs=false -ldflags="-s -w" -o $(BINARY_NAME) $(BUILD_DIR)
+	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY_NAME) $(BUILD_DIR)
 
 # Static Linux binary for release archives: runs on any distribution regardless of its glibc.
 # Needs a static libc (libc6-dev on Debian/Ubuntu, glibc-static on RHEL).
 release: generate
-	CGO_ENABLED=1 go build -trimpath -buildvcs=false -tags "netgo osusergo sqlite_omit_load_extension" \
-		-ldflags '-s -w -linkmode external -extldflags "-static"' -o $(BINARY_NAME) $(BUILD_DIR)
+	CGO_ENABLED=1 go build -trimpath -tags "netgo osusergo sqlite_omit_load_extension" \
+		-ldflags '$(LDFLAGS) -linkmode external -extldflags "-static"' -o $(BINARY_NAME) $(BUILD_DIR)
 
 generate:
 	sqlc generate

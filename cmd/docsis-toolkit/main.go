@@ -67,8 +67,14 @@ func main() {
 	webReadTimeout := flag.Duration("web.read-timeout", 30*time.Second, "HTTP server read timeout")
 	webWriteTimeout := flag.Duration("web.write-timeout", 5*time.Minute, "HTTP server write timeout (PNM captures can take minutes)")
 	webConfigMetricsOnly := flag.Bool("web.config-metrics-only", false, "Apply exporter-toolkit web configuration to the /metrics endpoint only")
+	showVersion := flag.Bool("version", false, "Print version and build information, then exit")
 	showLicenses := flag.Bool("licenses", false, "Print the licenses of docsis-toolkit and all compiled-in code, then exit")
 	flag.Parse()
+	if *showVersion {
+		b := api.Build
+		fmt.Printf("docsis-toolkit %s (%s, %s, %s)\n", b.Version, b.Commit, b.Platform, b.GoVersion)
+		return
+	}
 	if *showLicenses {
 		fmt.Print(embeddedLicenses)
 		return

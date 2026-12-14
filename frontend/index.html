@@ -17,6 +17,7 @@
             <img src="{{ asset "/DOCSIS-192px-8col.png" }}" alt="DOCSIS Toolkit Logo">
             DOCSIS Toolkit
         </a>
+        <button id="buildVersion" class="btn btn-link btn-sm p-0 me-2" data-bs-toggle="modal" data-bs-target="#about" title="About DOCSIS Toolkit">About</button>
         <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas" data-bs-target="#navbarMenu" aria-controls="navbarMenu" aria-label="Toggle navigation">
             <span class="navbar-toggler-icon"></span>
         </button>
@@ -57,6 +58,24 @@
             Activity <span class="badge text-bg-danger" id="unread" aria-live="polite"></span>
         </button>
     </nav>
+    <div class="modal fade" id="about" tabindex="-1" aria-labelledby="aboutTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title" id="aboutTitle">DOCSIS Toolkit</h2>
+                    <button class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <table class="table table-sm text-break" id="buildInfo"><tbody><tr><td>Build information unavailable</td></tr></tbody></table>
+                    <div class="d-flex gap-3">
+                        <a id="sourceLink" href="https://github.com/npo-oss/docsis-toolkit">Source</a>
+                        <a id="releaseLink" href="https://github.com/npo-oss/docsis-toolkit/releases">Releases</a>
+                        <a id="licenseLink" href="https://github.com/npo-oss/docsis-toolkit/blob/main/LICENSE">MIT license</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
     <aside class="offcanvas offcanvas-end" tabindex="-1" id="activityPanel" aria-labelledby="activityTitle">
         <div class="offcanvas-header">
             <h2 class="offcanvas-title" id="activityTitle">Activity</h2>

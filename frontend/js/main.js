@@ -8,6 +8,20 @@ document.addEventListener("DOMContentLoaded", () => {
     setInterval(modemUi.indicators, 5000);
 });
 
+function showBuild({ version, commit, platform, go_version }) {
+    const repo = 'https://github.com/npo-oss/docsis-toolkit';
+    document.getElementById('buildVersion').textContent = version;
+    dom.setTableRows(document.getElementById('buildInfo'), [
+        ['Version', version], ['Commit', commit], ['Platform', platform], ['Go', go_version],
+    ]);
+    if (/^[a-f0-9]{40}$/.test(commit)) {
+        document.getElementById('sourceLink').href = repo + '/tree/' + commit;
+        document.getElementById('licenseLink').href = repo + '/blob/' + commit + '/LICENSE';
+    }
+    const tag = version.startsWith('v') ? version : version === commit.slice(0, 8) ? 'rolling-main' : '';
+    document.getElementById('releaseLink').href = repo + '/releases' + (tag ? '/tag/' + tag : '');
+}
+
 // Show a banner while the backend's first collection pass runs. When it finishes,
 // hide the banner and refresh the modem tree if it is open.
 function watchStartupStatus() {
@@ -18,6 +32,7 @@ function watchStartupStatus() {
         fetch("/api/v1/status", { headers: { Accept: "application/json" } })
             .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
             .then((status) => {
+                if (status.build) showBuild(status.build);
                 if (status.state === "starting") {
                     if (!wasStarting) banner.replaceChildren(dom.spinner('Collecting initial CMTS inventory. The modem tree may be incomplete.'));
                     wasStarting = true;
