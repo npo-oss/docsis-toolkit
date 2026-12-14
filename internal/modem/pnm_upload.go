@@ -56,8 +56,20 @@ func uploadChannel(c *gosnmp.GoSNMP, index int, ip []byte, trigger, nameOID, pre
 			return nil, fmt.Errorf("could not configure %s", mib.NameForOID(s.Name))
 		}
 	}
-	time.Sleep(time.Second) // Allow the modem to apply the capture settings.
+	// Allow the modem to apply the capture settings.
+	if err := waitForSettings(c.Context, time.Second); err != nil {
+		return nil, err
+	}
 	return captureFile(c, row(trigger), row(nameOID), name)
+}
+
+func waitForSettings(ctx context.Context, delay time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
 }
 
 func captureFile(c *gosnmp.GoSNMP, trigger, nameOID, name string) ([]byte, error) {
@@ -66,23 +78,31 @@ func captureFile(c *gosnmp.GoSNMP, trigger, nameOID, name string) ([]byte, error
 	if errors.Is(err, snmp.ErrSetRejected) {
 		return nil, errors.New("modem rejected capture trigger")
 	}
+	// DOCS-PNM-MIB defines false as stop for constellation, RxMER and spectrum file captures.
+	// Upstream pre-EQ FileEnable has no corresponding stop operation.
+	canStop := trigger == mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable ||
+		strings.HasPrefix(trigger, mib.DocsPnmCmDsConstDispTrigEnable+".") ||
+		strings.HasPrefix(trigger, mib.DocsPnmCmDsOfdmRxMerFileEnable+".")
 	stage := errors.New("capture start unconfirmed")
 	if err == nil {
-		data, fetchErr := tftp.FetchPNMFile(name)
+		ctx := c.Context
+		// Keep the modem slot while an upload without a stop operation is pending.
+		if !canStop {
+			ctx = context.WithoutCancel(ctx)
+		}
+		data, fetchErr := tftp.FetchPNMFile(ctx, name)
 		if fetchErr == nil {
 			return data, nil
 		}
-		logging.Logger().Warn("capture upload failed", slog.Any("err", fetchErr))
+		if ctx.Err() == nil {
+			logging.Logger().Warn("capture upload failed", slog.Any("err", fetchErr))
+		}
 		stage = errors.New("capture file unavailable")
 		if errors.Is(fetchErr, tftp.ErrTimeout) {
 			stage = tftp.ErrTimeout
 		}
 	}
-	// DOCS-PNM-MIB defines false as stop for constellation, RxMER and spectrum file captures.
-	// Upstream pre-EQ FileEnable has no corresponding stop operation.
-	if trigger == mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable ||
-		strings.HasPrefix(trigger, mib.DocsPnmCmDsConstDispTrigEnable+".") ||
-		strings.HasPrefix(trigger, mib.DocsPnmCmDsOfdmRxMerFileEnable+".") {
+	if canStop {
 		stopOwnedCapture(c, trigger, nameOID, name)
 	}
 	return nil, stage
@@ -127,6 +147,7 @@ func downstreamCapture[T any](w http.ResponseWriter, r *http.Request, id, trigge
 		return
 	}
 	defer c.Conn.Close()
+	c.Context = r.Context()
 	d, ready := pnmReady(c)
 	if ready {
 		d = discoverChannels(c, trigger, 2, "OFDM downstream")

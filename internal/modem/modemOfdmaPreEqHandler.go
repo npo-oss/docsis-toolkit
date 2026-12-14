@@ -58,6 +58,7 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 		return
 	}
 	defer snmpClient.Conn.Close()
+	snmpClient.Context = r.Context()
 
 	// Missing readiness is inconclusive. Skip SETs until the modem reports ready.
 	d, ready := pnmReady(snmpClient)

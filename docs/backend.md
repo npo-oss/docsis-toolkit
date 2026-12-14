@@ -28,7 +28,7 @@ The HTTP server itself is fronted by Prometheus exporter-toolkit. By default it 
 - `dt_cmtscollector_modems_processed_total` (counter, `cmts`) – modems upserted in a run.
 - `dt_cmtscollector_active_modems` (gauge, `cmts`) – modem count observed in the most recent pass.
 - `dt_cmtscollector_last_success_timestamp` (gauge, `cmts`) – Unix timestamp of the last fully completed CMTS run.
-- `dt_cmtscollector_timeout_total` (counter) – collections aborted by the 90s watchdog.
+- `dt_cmtscollector_timeout_total` (counter) – collections still running after the 90 s watchdog expires.
 - `dt_cmtscollector_inflight_collectors` (gauge) – concurrent CMTS goroutines.
 - `dt_cmtscollector_cleanup_duration_seconds` (histogram, `task`) – time spent purging stale modems/interfaces.
 - `dt_cmtscollector_cleanup_deleted_total` (counter, `task`) – rows removed during cleanup.
@@ -51,7 +51,7 @@ The HTTP server itself is fronted by Prometheus exporter-toolkit. By default it 
 - `dt_tftp_uploads_total` (counter, `result`) – uploads received by the internal server.
 - `dt_tftp_upload_duration_seconds` (histogram, `result`) – time to receive uploads.
 - `dt_tftp_upload_size_bytes` (histogram, `result`) – uploaded file size distribution.
-- `dt_tftp_wait_results_total` (counter, `result`) – success vs. timeout outcomes while waiting for files.
+- `dt_tftp_wait_results_total` (counter, `result`) – internal upload waits grouped by success, timeout, canceled or too_large.
 - `dt_tftp_fetch_duration_seconds` / `dt_tftp_fetch_size_bytes` (histogram, `method`, `result`) – toolkit-side fetch performance for `internal`, `local`, or `http` retrieval modes.
 
 ### Database layer (`dt_system_db_*`)
@@ -73,6 +73,12 @@ The collector, DNS, and database metrics can be used to alert on slow polls, res
 
 - `NewSNMPClient` chooses SNMPv2c or v3, sets timeouts, and handles authentication/privacy options through `ApplySNMPv3`, which the modem locator uses too. `NewSNMPWriteClient` uses `write_community` for sessions that send SETs.
 - `SNMPSet`, `SNMPGet`, `SNMPWalk`, and `SNMPBulkGet` provide typed access methods with debug logging.
+
+## Canceled captures
+
+When a client disconnects or a bulk deadline expires, the server cancels pending spectrum, constellation and RxMER file waits. A missing file or an unconfirmed trigger can also start cleanup. The server reads the running flag and unique filename together. Only a matching active capture permits a single stop attempt, with a four-second cleanup budget. A modem may reject the stop. Check readiness before retrying.
+
+OFDMA pre-EQ has no corresponding stop operation. After a confirmed trigger the server keeps the modem slot until the upload arrives or the file wait ends, even if the client disconnects. Other PNM operations on that address may report busy during this interval.
 
 ## Database layer
 

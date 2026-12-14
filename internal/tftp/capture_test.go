@@ -31,7 +31,7 @@ func TestCaptureReceiverCompatibility(t *testing.T) {
 		}
 		done := make(chan result, 1)
 		go func() {
-			data, err := receiver.wait(filename, time.Second)
+			data, err := receiver.wait(t.Context(), filename, time.Second)
 			done <- result{data, err}
 		}()
 		waitForCaptureRegistration(t, &receiver, filename)
@@ -52,7 +52,7 @@ func TestCaptureReceiverCompatibility(t *testing.T) {
 		}
 	}
 
-	if _, err := receiver.wait(filename, 0); !errors.Is(err, ErrTimeout) {
+	if _, err := receiver.wait(t.Context(), filename, 0); !errors.Is(err, ErrTimeout) {
 		t.Fatalf("capture returned %v, want timeout", err)
 	}
 }
@@ -77,7 +77,7 @@ func TestFetchPNMFileUploadLimit(t *testing.T) {
 			}
 			done := make(chan result, 1)
 			go func() {
-				data, err := FetchPNMFile(filename)
+				data, err := FetchPNMFile(t.Context(), filename)
 				done <- result{data, err}
 			}()
 			waitForCaptureRegistration(t, &captures, filename)
@@ -135,7 +135,7 @@ func TestUploadBeforeWaitIsAccepted(t *testing.T) {
 	if err := captures.receive(filename, strings.NewReader("early capture")); err != nil {
 		t.Fatalf("early upload rejected: %v", err)
 	}
-	data, err := FetchPNMFile(filename)
+	data, err := FetchPNMFile(t.Context(), filename)
 	if err != nil || string(data) != "early capture" {
 		t.Fatalf("got %q, %v", data, err)
 	}

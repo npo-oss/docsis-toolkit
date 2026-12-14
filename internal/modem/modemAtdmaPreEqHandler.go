@@ -55,6 +55,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 		return
 	}
 	defer snmpClient.Conn.Close()
+	snmpClient.Context = r.Context()
 
 	// Only dedicated ATDMA channels. Legacy tdmaAndAtdma(4) channels
 	// require a separate check of the modem's active modulation mode.

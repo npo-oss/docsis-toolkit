@@ -174,7 +174,9 @@ func GetSpectrumData(c *gosnmp.GoSNMP, viaFile bool, setup SpectrumSetup) (Spect
 	if err := snmp.SetOnce(c, mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 2); err != nil {
 		return zero, errors.New("could not disable spectrum analysis")
 	}
-	time.Sleep(time.Second)
+	if err := waitForSettings(c.Context, time.Second); err != nil {
+		return zero, err
+	}
 	var name string
 	if viaFile {
 		ip, err := encodeIPv4Address(config.Config.DocsisToolkit.TFTPServer)
@@ -213,7 +215,9 @@ func GetSpectrumData(c *gosnmp.GoSNMP, viaFile bool, setup SpectrumSetup) (Spect
 	if err := snmp.SetOnce(c, mib.DocsIf3CmSpectrumAnalysisCtrlCmdEnable, 1); err != nil {
 		return zero, errors.New("could not enable spectrum analysis")
 	}
-	time.Sleep(2 * time.Second)
+	if err := waitForSettings(c.Context, 2*time.Second); err != nil {
+		return zero, err
+	}
 	if viaFile {
 		data, err := captureFile(c, mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileEnable, mib.DocsIf3CmSpectrumAnalysisCtrlCmdFileName, name)
 		if err != nil {

@@ -2,6 +2,8 @@ package tftp
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,14 +42,14 @@ func TestFetchPNMFileLocalWaitsForCompleteFile(t *testing.T) {
 		for off := 512; off < len(want); off += 512 {
 			delay := 20 * time.Millisecond
 			if off == len(want)/2 {
-				delay = localPollInterval * 3 / 2
+				delay = pollInterval * 3 / 2
 			}
 			time.Sleep(delay)
 			f.Write(want[off : off+512])
 		}
 	}()
 
-	got, err := FetchPNMFile("growing.pnm")
+	got, err := FetchPNMFile(t.Context(), "growing.pnm")
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("got %d bytes, %v; want %d bytes", len(got), err, len(want))
 	}
@@ -67,17 +69,31 @@ func TestDownloadPNMFile(t *testing.T) {
 	defer srv.Close()
 	host := strings.TrimPrefix(srv.URL, "http://")
 
-	if got, err := downloadPNMFile(host, "ok.pnm"); err != nil || string(got) != "capture" {
+	if got, err := downloadPNMFile(t.Context(), host, "ok.pnm"); err != nil || string(got) != "capture" {
 		t.Fatalf("ok.pnm: %q, %v", got, err)
 	}
-	if _, err := downloadPNMFile(host, "missing.pnm"); err == nil {
+	if _, err := downloadPNMFile(t.Context(), host, "missing.pnm"); err == nil {
 		t.Fatal("missing.pnm: want error")
 	}
 
 	prev := pnmHTTPClient.Timeout
 	pnmHTTPClient.Timeout = 100 * time.Millisecond
 	t.Cleanup(func() { pnmHTTPClient.Timeout = prev })
-	if _, err := downloadPNMFile(host, "stuck.pnm"); err == nil {
+	if _, err := downloadPNMFile(t.Context(), host, "stuck.pnm"); err == nil {
 		t.Fatal("stuck.pnm: want timeout error")
+	}
+}
+
+func TestCanceledCapture(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, method := range []string{"internal", "local", "http"} {
+		t.Run(method, func(t *testing.T) {
+			setMethod(t, method, "127.0.0.1")
+			defer ExpectPNMFile("missing.pnm")()
+			if _, err := FetchPNMFile(ctx, "missing.pnm"); !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -67,7 +67,7 @@ func discoverChannels(c *gosnmp.GoSNMP, column string, wanted int, kind string) 
 		}
 	}
 	if len(d.ifIndexes) == 0 {
-		d.reason = "no eligible " + kind + " upstream channel"
+		d.reason = "no eligible " + kind + " channel"
 	}
 	return d
 }

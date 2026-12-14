@@ -1,6 +1,7 @@
 package tftp
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -40,21 +41,19 @@ type captureReceiver struct {
 	waiting sync.Map
 }
 
-type captureWait struct {
-	changed  *sync.Cond
-	finished bool
-	data     []byte
-	err      error
+type captureResult struct {
+	data []byte
+	err  error
 }
 
-func (w *captureWait) complete(data []byte, err error) {
-	w.changed.L.Lock()
-	defer w.changed.L.Unlock()
-	if w.finished {
-		return
+// Buffer an early upload without blocking a late or duplicate sender.
+type captureWait chan captureResult
+
+func (w captureWait) complete(data []byte, err error) {
+	select {
+	case w <- captureResult{data, err}:
+	default:
 	}
-	w.data, w.err, w.finished = data, err, true
-	w.changed.Signal()
 }
 
 func InitializeTFTPServer(externalIP string) error {
@@ -87,48 +86,35 @@ func InitializeTFTPServer(externalIP string) error {
 // expect registers filename so its upload is accepted from now on, even before wait is called.
 // The returned func removes the registration if wait has not already done so.
 func (r *captureReceiver) expect(filename string) (release func()) {
-	wait := &captureWait{changed: sync.NewCond(&sync.Mutex{})}
+	wait := make(captureWait, 1)
 	r.waiting.Store(filename, wait)
 	return func() { r.waiting.CompareAndDelete(filename, wait) }
 }
 
-func (r *captureReceiver) wait(filename string, timeout time.Duration) ([]byte, error) {
+func (r *captureReceiver) wait(ctx context.Context, filename string, timeout time.Duration) ([]byte, error) {
 	config.LogDebug("Waiting for file %s with timeout %s", filename, timeout)
-	pending, ok := r.waiting.Load(filename)
-	if !ok {
-		r.expect(filename)
-		pending, _ = r.waiting.Load(filename)
-	}
-	wait := pending.(*captureWait)
+	pending, _ := r.waiting.LoadOrStore(filename, make(captureWait, 1))
+	wait := pending.(captureWait)
 	defer r.waiting.CompareAndDelete(filename, wait)
 
-	timer := time.AfterFunc(timeout, func() {
-		wait.complete(nil, ErrTimeout)
-	})
-	defer timer.Stop()
-
-	wait.changed.L.Lock()
-	for !wait.finished {
-		wait.changed.Wait()
-	}
-	data, err := wait.data, wait.err
-	wait.changed.L.Unlock()
-
-	if errors.Is(err, errCaptureTooLarge) {
-		observeWaitResult("too_large")
-		return nil, err
-	}
-	if err != nil {
+	select {
+	case <-ctx.Done():
+		observeWaitResult("canceled")
+		return nil, ctx.Err()
+	case <-time.After(timeout):
 		observeWaitResult("timeout")
-		config.LogDebug("Timeout occurred while waiting for file %s", filename)
-		return nil, err
+		return nil, ErrTimeout
+	case result := <-wait:
+		if result.err != nil {
+			observeWaitResult("too_large")
+			return nil, result.err
+		}
+		observeWaitResult("success")
+		if len(result.data) == 0 {
+			return nil, nil
+		}
+		return result.data, nil
 	}
-	observeWaitResult("success")
-	config.LogDebug("File %s successfully received", filename)
-	if len(data) == 0 {
-		return nil, nil
-	}
-	return data, nil
 }
 
 func (r *captureReceiver) receive(filename string, transfer io.WriterTo) error {
@@ -138,7 +124,7 @@ func (r *captureReceiver) receive(filename string, transfer io.WriterTo) error {
 		config.LogDebug("Permission denied for unexpected file %s", filename)
 		return errors.New("permission denied")
 	}
-	wait := pending.(*captureWait)
+	wait := pending.(captureWait)
 
 	payload := make(captureBuffer, 0, 64*1024)
 	start := time.Now()
