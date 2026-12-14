@@ -27,7 +27,8 @@ func TestSpectrumRejectsTruncatedBinaryPayload(t *testing.T) {
 
 func TestOfdmaPreEqRejectsTruncatedCapture(t *testing.T) {
 	data := make([]byte, 34)
-	binary.BigEndian.PutUint32(data[:4], 1347308806)
+	binary.BigEndian.PutUint32(data[:4], 0x504E4E06)
+	data[4], data[29] = 1, 50
 	binary.BigEndian.PutUint32(data[30:], 4)
 	for _, truncated := range [][]byte{data[:33], data} {
 		if _, err := parseOfdmaPreEq(truncated, 0); err == nil {

@@ -25,14 +25,7 @@ h5 { font-size: 1.05rem; margin: 0.4rem 0 0.4rem; }
 .chart-container > * { width: 100%; }
 .chart-container > canvas { width: 100%; height: 100%; }
 
-.barchart-inner { width: 100%; min-height: 320px; }
-
 .table-responsive {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-.table-scroll {
-  width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }

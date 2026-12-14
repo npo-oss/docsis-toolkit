@@ -64,9 +64,9 @@ const PAGE_SLUGS = {
     modemFirmware: 'firmware',
     modemRfChannel: 'rf-channels',
     modemDsSpectrum: 'ds-spectrum',
-    modemOfdmaPreEq: 'ofdma-preeq',
     modemAtdmaPreEq: 'atdma-preeq',
     modemUsPreEq: 'us-preeq',
+    modemOfdmaPreEq: 'ofdma-preeq',
     modemOfdmConst: 'ofdm-constellation',
     modemOfdmMer: 'ofdm-mer',
     cmtsModemTree: 'cmts-tree',
@@ -74,6 +74,107 @@ const PAGE_SLUGS = {
 };
 
 const SLUG_TO_PAGE = Object.fromEntries(Object.entries(PAGE_SLUGS).map(([k,v]) => [v,k]));
+
+function preEqPage(type) {
+    return createStandardPage({
+        title: `${type} Pre Eq Analyzer`,
+        buttonText: `Fetch ${type} PreEq`,
+        statusTableId: "UsPreEqStatusTable",
+        afterTable: `
+        <div class="mt-4 small">
+            <div id="UsPreEqAtdmaLine"></div>
+            <div class="d-flex align-items-center gap-2 mt-1">
+                <div id="UsPreEqOfdmaLine"></div>
+                <button type="button" id="UsPreEqOfdmaRefresh" class="btn btn-sm btn-outline-secondary" disabled ${type === "Upstream" ? "" : "hidden"}
+                    title="Capture OFDMA pre-EQ again (writes to the modem and waits for the upload)">Capture OFDMA</button>
+            </div>
+        </div>
+        <div id="UsPreEqSummary" data-type="${type}" class="table-responsive mt-3"></div>
+        <div class="d-flex justify-content-end align-items-center gap-2 mt-3">
+            <label for="levelRefSelect" class="small text-muted mb-0">Level reference</label>
+            <select id="levelRefSelect" class="form-select form-select-sm w-auto">
+                <option value="6.4">dBmV / 6.4 MHz</option>
+                <option value="1.6">dBmV / 1.6 MHz</option>
+            </select>
+        </div>
+        <div class="mt-2 chart-container" id="UsPreEqChartContainer" hidden>
+            <canvas id="UsPreEqChart"></canvas>
+        </div>
+        <div class="mt-3 chart-container" id="UsPreEqIcfrChartContainer" hidden
+            title="Pre-equalizer frequency response of every channel relative to its own mean dB (often called ICFR); tilt is kept. Independent of the level reference.">
+            <canvas id="UsPreEqIcfrChart"></canvas>
+        </div>
+        <div id="UsPreEqDetails" class="mt-4" hidden>
+            <ul class="nav nav-tabs" id="UsPreEqTabs" role="tablist" aria-label="Upstream pre-EQ details"></ul>
+            <div id="UsPreEqPanes">
+            <div id="UsPreEqPaneFreq" class="pt-3" role="tabpanel" aria-labelledby="UsPreEqPaneFreqTab" tabindex="0" hidden>
+                <div class="chart-container" id="UsPreEqRippleContainer"
+                    title="Amplitude ripple of every channel: the pre-EQ amplitude in dB with its linear fit (mean and slope) removed. Independent of the level reference."></div>
+                <div id="UsPreEqPhaseControls" class="mt-3" hidden>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="UsPreEqRawPhase" />
+                        <label class="form-check-label" for="UsPreEqRawPhase">Raw OFDMA phase (before de-rotation)</label>
+                    </div>
+                </div>
+                <div class="chart-container mt-2" id="UsPreEqPhaseContainer" hidden
+                    title="OFDMA pre-EQ phase. Processed: the constant delay removed and unwrapped separately across each run of valid subcarriers. Raw: as reported, wrapped to ±π. Group delay is the more readable form of the phase."></div>
+            </div>
+            <div id="UsPreEqPaneGd" class="pt-3" role="tabpanel" aria-labelledby="UsPreEqPaneGdTab" tabindex="0" hidden>
+                <p class="small text-muted mb-2" ${type === "OFDMA" ? "hidden" : ""}>ATDMA band-edge filtering can increase group delay ripple even without reflections.</p>
+                <p class="small text-muted mb-2" ${type === "ATDMA" ? "hidden" : ""}>OFDMA delay wraps at ±10 µs for 50 kHz spacing and ±20 µs for 25 kHz spacing. For example, at 50 kHz a 15 µs delay appears as −5 µs.</p>
+                <div class="chart-container" id="UsPreEqGdContainer" hidden
+                    title="Group delay at the midpoint between adjacent bins, relative to each channel’s mean (CM-OSSI D.4.4). The tooltip also shows the delay before subtracting the mean."></div>
+                <div class="chart-container mt-3" id="UsPreEqGdRippleContainer" hidden
+                    title="Group delay ripple of every channel: the group delay with its linear fit (mean and slope) removed (CM-OSSI D.4.4)."></div>
+            </div>
+            <div id="UsPreEqPaneImp" class="pt-3" role="tabpanel" aria-labelledby="UsPreEqPaneImpTab" tabindex="0" hidden>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <label for="UsPreEqImpSelect" class="small text-muted mb-0">Channel</label>
+                    <select id="UsPreEqImpSelect" class="form-select form-select-sm w-auto"></select>
+                </div>
+                <div class="chart-container" id="UsPreEqImpContainer" hidden
+                    title="Pre-EQ impulse response of the selected channel on a time axis relative to the main tap; magnitudes in dB relative to the strongest sample. ATDMA: the equalizer taps. OFDMA: the IFFT of the coefficients, which is circular: samples past half the length are shown at negative time."></div>
+                <div id="UsPreEqImpMetrics" class="table-responsive mt-2"></div>
+            </div>
+            <div id="UsPreEqPaneEcho" class="pt-3" role="tabpanel" aria-labelledby="UsPreEqPaneEchoTab" tabindex="0" hidden>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                        <label for="velocitySelect" class="small text-muted mb-0">Cable velocity factor</label>
+                        <select id="velocitySelect" class="form-select form-select-sm w-auto">
+                            <option value="0.88">0.88 (foam PE)</option>
+                            <option value="0.87">0.87 (hardline, trunk/feeder)</option>
+                            <option value="0.85">0.85 (foam drop/feeder)</option>
+                            <option value="0.83">0.83</option>
+                            <option value="0.82">0.82 (drop cable, default)</option>
+                            <option value="0.78">0.78 (typical RG-6)</option>
+                            <option value="0.66">0.66 (solid PE)</option>
+                        </select>
+                        <small class="text-muted">Used for echo distances</small>
+                    </div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <label for="UsPreEqEchoFloor" class="small text-muted mb-0">Echo floor (dB rel. peak)</label>
+                    <select id="UsPreEqEchoFloor" class="form-select form-select-sm w-auto"></select>
+                    <div class="form-check form-switch mb-0 ms-3">
+                        <input class="form-check-input" type="checkbox" role="switch" id="UsPreEqEchoGroup">
+                        <label class="form-check-label small" for="UsPreEqEchoGroup">Group neighbouring OFDMA peaks</label>
+                    </div>
+                </div>
+                <div id="UsPreEqEchoTable"></div>
+            </div>
+            <div id="UsPreEqPaneIq" class="pt-3" role="tabpanel" aria-labelledby="UsPreEqPaneIqTab" tabindex="0" hidden>
+                <p class="small text-muted mb-2">OFDMA pre-EQ coefficients as complex numbers (dimensionless). Each point is a valid subcarrier after linear delay removal and common phase rotation. The grey circle marks unity magnitude. Radial spread shows magnitude variation, angular spread residual phase variation. A ring can occur on wide channels. Patterns may suggest reflections but do not establish their cause.</p>
+                <div id="UsPreEqIqScatterContainer" style="position: relative; max-width: 480px;" hidden></div>
+                <div class="chart-container mt-3" id="UsPreEqIqIContainer" hidden
+                    title="In-phase part (I) of the coefficients over frequency, every OFDMA channel."></div>
+                <div class="chart-container mt-3" id="UsPreEqIqQContainer" hidden
+                    title="Quadrature part (Q) of the coefficients over frequency, every OFDMA channel."></div>
+            </div>
+            </div>
+        </div>
+        `,
+        script: "/js/modemUsPreEq.js",
+        submitHandler: "fetchModemUsPreEq",
+    });
+}
 
 const PAGE_CONFIG = {
     modemStatus: createStandardPage({
@@ -98,141 +199,9 @@ const PAGE_CONFIG = {
         submitHandler: "fetchModemDsSpectrum",
         autoFetchHandler: "fetchModemDsSpectrum",
     }),
-    modemOfdmaPreEq: createStandardPage({
-        title: "OFDMA Pre Eq Analyzer",
-        buttonText: "Fetch OFDMA PreEq",
-        statusTableId: "OfdmaPreEqStatusTable",
-        afterTable: `
-        <div class="row mt-5">
-            <div class="col-md-6 mb-4">
-                <div id="OfdmaRawPhaseSwitch" class="form-check form-switch mb-2 d-none">
-                    <input class="form-check-input" type="checkbox" id="OfdmaRawPhase" />
-                    <label class="form-check-label" for="OfdmaRawPhase">Raw phase (before de-rotation)</label>
-                </div>
-                <div id="OfdmaPreEqChartContainer" class="w-100 chart-container">
-                    <canvas id="OfdmaPreEqChart"></canvas>
-                </div>
-            </div>
-            <div class="col-md-6 mb-4">
-                <div id="OfdmaIcfrChartContainer" class="w-100 chart-container">
-                    <canvas id="OfdmaIcfrChart"></canvas>
-                </div>
-            </div>
-        </div>
-        <div class="row mt-3">
-            <div class="col-12">
-                <h5>Metrics</h5>
-                <div id="OfdmaMetrics" class="table-responsive"></div>
-            </div>
-        </div>
-        <div id="OfdmaTabsWrapper" class="mt-3 d-none">
-            <ul class="nav nav-tabs" id="ofdmaTab" role="tablist">
-                <li class="nav-item" role="presentation">
-                    <a class="nav-link active" id="ofdma-general-tab" data-bs-toggle="tab" href="#ofdma-general" role="tab" aria-controls="ofdma-general" aria-selected="true">General</a>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <a class="nav-link" id="ofdma-iq-tab" data-bs-toggle="tab" href="#ofdma-iq" role="tab" aria-controls="ofdma-iq" aria-selected="false">I-Q</a>
-                </li>
-            </ul>
-            <div class="tab-content" id="ofdmaTabContent">
-                <div class="tab-pane fade show active p-2" id="ofdma-general" role="tabpanel" aria-labelledby="ofdma-general-tab">
-                    <div id="OfdmaGroupDelayChartContainer" class="w-100 chart-container">
-                        <canvas id="OfdmaGroupDelayChart"></canvas>
-                    </div>
-                    <div id="OfdmaImpulseChartContainer" class="w-100 chart-container mt-3">
-                        <canvas id="OfdmaImpulseChart"></canvas>
-                    </div>
-                    <div id="OfdmaImpulseBarsChartContainer" class="w-100 chart-container mt-3">
-                        <canvas id="OfdmaImpulseBarsChart"></canvas>
-                    </div>
-                </div>
-                <div class="tab-pane fade p-2" id="ofdma-iq" role="tabpanel" aria-labelledby="ofdma-iq-tab">
-                    <div id="OfdmaIQScatterChartContainer" class="w-100 chart-container">
-                        <canvas id="OfdmaIQScatterChart"></canvas>
-                    </div>
-                    <div id="OfdmaIQFreqChartContainer" class="w-100 chart-container mt-3">
-                        <canvas id="OfdmaIQFreqChart"></canvas>
-                    </div>
-                </div>
-            </div>
-        </div>
-        `,
-        script: "/js/modemOfdmaPreEq.js",
-        submitHandler: "fetchModemOfdmaPreEq",
-        autoFetchHandler: "fetchModemOfdmaPreEq",
-    }),
-    modemAtdmaPreEq: createStandardPage({
-        title: "ATDMA Pre Eq Analyzer",
-        buttonText: "Fetch ATDMA PreEq",
-        statusTableId: "AtdmaPreEqStatusTable",
-        afterTable: `
-        <div class="row mt-5">
-            <div class="col-md-6 mb-4">
-                <div id="AtdmaPreEqChartContainer" class="w-100 chart-container">
-                    <canvas id="AtdmaPreEqChart"></canvas>
-                </div>
-            </div>
-            <div class="col-md-6 mb-4">
-                <div id="InChannelChartContainer" class="w-100 chart-container">
-                    <canvas id="InChannelChart"></canvas>
-                </div>
-            </div>
-        </div>
-        <div id="AtdmaTabsSpinner" class="my-3"></div>
-        <div id="AtdmaTabsWrapper" class="d-none">
-            <ul class="nav nav-tabs" id="atdmaTab" role="tablist">
-                <li class="nav-item" role="presentation">
-                  <a class="nav-link active" id="slope-tab" data-bs-toggle="tab"
-                     href="#slope-pane" role="tab" aria-controls="slope-pane"
-                     aria-selected="true">Slope &amp; GD</a>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <a class="nav-link" id="tap-tab" data-bs-toggle="tab" href="#tap-pane" role="tab" aria-controls="tap-pane" aria-selected="false">Tap Values</a>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <a class="nav-link" id="tdr-tab" data-bs-toggle="tab" href="#tdr-pane" role="tab" aria-controls="tdr-pane" aria-selected="false">TDR</a>
-                </li>
-            </ul>
-            <div class="tab-content" id="atdmaTabContent">
-                <div class="tab-pane fade show active p-2" id="slope-pane" role="tabpanel" aria-labelledby="slope-tab">
-                  <div id="SlopeContainer" class="w-100"></div>
-                </div>
-                <div class="tab-pane fade p-2" id="tap-pane" role="tabpanel" aria-labelledby="tap-tab">
-                    <div id="ChannelContainer" class="w-100"></div>
-                </div>
-                <div class="tab-pane fade p-2" id="tdr-pane" role="tabpanel" aria-labelledby="tdr-tab">
-                    <div class="d-flex align-items-center gap-2 my-2">
-                        <label for="nvpSelect" class="mb-0">Cable NVP:</label>
-                        <select id="nvpSelect" class="form-control form-control-sm" style="max-width: 200px;">
-                            <option value="0.83" selected>0.83 (default)</option>
-                            <option value="0.88">0.88 (foam PE)</option>
-                            <option value="0.78">0.78 (typical RG-6)</option>
-                            <option value="0.66">0.66 (solid PE)</option>
-                        </select>
-                        <small class="text-muted ms-2">Used for TDR distance estimation</small>
-                    </div>
-                    <div id="TdrContainer" class="w-100"></div>
-                </div>
-            </div>
-        </div>
-        `,
-        script: "/js/modemAtdmaPreEq.js",
-        submitHandler: "fetchModemAtdmaPreEq",
-        autoFetchHandler: "fetchModemAtdmaPreEq",
-    }),
-    modemUsPreEq: createStandardPage({
-        title: "Upstream Pre Eq Analyzer",
-        buttonText: "Fetch Upstream PreEq",
-        statusTableId: "UsPreEqStatusTable",
-        afterTable: `
-        <div class="mt-5 chart-container" id="UsPreEqChartContainer">
-            <canvas id="UsPreEqChart"></canvas>
-        </div>
-        `,
-        script: "/js/modemUsPreEq.js",
-        submitHandler: "fetchModemUsPreEq",
-        autoFetchHandler: "fetchModemUsPreEq",
-    }),
+    modemOfdmaPreEq: preEqPage("OFDMA"),
+    modemAtdmaPreEq: preEqPage("ATDMA"),
+    modemUsPreEq: preEqPage("Upstream"),
     modemOfdmConst: createStandardPage({
         title: "Downstream OFDM Constellation Analyzer",
         buttonText: "Fetch Constellation Data",
