@@ -47,14 +47,14 @@ function fetchModemUsPreEq(modemId) {
 }
 
 function usPreEqChannels(kind, data) {
-    const list = data?.[kind === 'ATDMA' ? 'AtdmaPreEqData' : 'OfdmaPreEqData'];
+    const list = data?.[kind === 'ATDMA' ? 'atdma_pre_eq_data' : 'ofdma_pre_eq_data'];
     return Array.isArray(list) ? list : [];
 }
 
 function usPreEqTypeLine(kind, data) {
     const chs = usPreEqChannels(kind, data);
     if (!chs.length) {
-        return { text: data && data.unavailable ? `${kind}: no pre-EQ (${data.unavailable})` : `${kind}: no channels`, cls: 'text-muted' };
+        return { text: data && data.unavailable ? `${kind}: ${data.unavailable}` : `${kind}: no channels`, cls: 'text-muted' };
     }
     const failed = chs.filter((c) => c.error);
     const n = chs.length;
@@ -672,7 +672,7 @@ function renderUsPreEqImpMetrics(row, s) {
             ['PPESR (dB)', 'Pre-post energy symmetry ratio: 10·log10(pre-main energy / post-main energy).', f2(t.ppesr_db)],
             ['PPTSR (dB)', 'Pre-post tap symmetry ratio: as PPESR, with only the two taps next to the main tap.', f2(t.pptsr_db)],
             ['MRL (dBc)', 'Micro-reflection level from the tap response.', f2(row.mrl)],
-            ['Tx total (dBmV)', 'Transmit power of the whole channel as reported by the modem (not per 1.6 MHz).', f2(ch.tx_power_dBmV)],
+            ['Tx total (dBmV)', 'Transmit power of the whole channel as reported by the modem (not per 1.6 MHz).', f2(ch.tx_power_dbmv)],
             ['Main tap', 'Position of the main tap (one-based, as in the DOCSIS coefficient header) and the number of taps.', `${s.mainTap} of ${s.points.length}`],
             ['Tap spacing', 'Time between taps: one symbol interval (1 / symbol rate).', `${s.dt.toFixed(3)} ns`],
         );

@@ -15,6 +15,7 @@ import (
 
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
@@ -32,13 +33,13 @@ func ModemLocationHandler(w http.ResponseWriter, r *http.Request, modemID string
 	// Discover the MAC address using the configured method (DNS or SNMP)
 	cmMacBytes, err := FindModemMac(modemID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to discover CM MAC address for modem ID %s: %v", modemID, err), http.StatusInternalServerError)
+		httpjson.Failure(w, 502, "Failed to discover CM MAC address", err)
 		return
 	}
 	// Locate the modem across CMTS configurations
 	modemLocation, err := modemLocator.LocateModem(cmMacBytes)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to locate modem with MAC %s: %v", cmMacBytes, err), http.StatusInternalServerError)
+		httpjson.Failure(w, 502, "Failed to locate modem", err)
 		return
 	}
 	// Convert MAC address to string for response
@@ -55,7 +56,7 @@ func ModemLocationHandler(w http.ResponseWriter, r *http.Request, modemID string
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		config.LogDebug("Failed to send response: %v", err)
-		http.Error(w, "Failed to send response", http.StatusInternalServerError)
+		httpjson.Error(w, http.StatusInternalServerError, "Failed to send response")
 	}
 }
 
@@ -89,14 +90,14 @@ func FindModemMac(modemID string) ([]byte, error) {
 		defer snmpClient.Conn.Close()
 
 		// Query for the MAC address
-		result, err := snmpClient.Get([]string{mib.IfPhysAddress + ".2"})
-		if err != nil || len(result.Variables) == 0 || result.Variables[0].Value == nil {
+		result, err := snmp.SNMPGet(snmpClient, mib.IfPhysAddress+".2")
+		if err != nil {
 			return nil, fmt.Errorf("failed to retrieve MAC address via SNMP for modem ID %s", modemID)
 		}
 
 		// Parse the MAC address from the SNMP result
 		mac, ok := result.Variables[0].Value.([]byte)
-		if !ok {
+		if !ok || len(mac) != 6 {
 			return nil, fmt.Errorf("invalid MAC address format returned by SNMP for modem ID %s", modemID)
 		}
 		return mac, nil

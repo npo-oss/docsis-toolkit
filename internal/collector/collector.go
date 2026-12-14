@@ -20,7 +20,7 @@ var (
 	passRunning    atomic.Bool  // Set while a pass runs, including one that outlived its timeout.
 )
 
-// Status describes collector progress for the /api/status endpoint.
+// Status describes collector progress for the /api/v1/status endpoint.
 type Status struct {
 	State          string     `json:"state"` // "starting" until the first pass finishes or times out, then "ready"
 	StartedAt      time.Time  `json:"started_at"`

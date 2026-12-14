@@ -12,7 +12,7 @@ import (
 
 func TestResolveModemAddressRejectsOfflineModems(t *testing.T) {
 	for _, id := range []string{"0.0.0.0", "::"} {
-		if _, err := resolveModemAddress(id); !errors.Is(err, errModemOffline) {
+		if _, err := resolveModemAddress(t.Context(), id); !errors.Is(err, errModemOffline) {
 			t.Errorf("%s: got %v, want errModemOffline", id, err)
 		}
 	}
@@ -32,10 +32,10 @@ func TestResolveModemAddressRejectsOfflineModems(t *testing.T) {
 	config.Config.DocsisToolkit.CMMacDiscoveryMethod = "db"
 	t.Cleanup(func() { config.Config.DocsisToolkit.CMMacDiscoveryMethod = prev })
 
-	if _, err := resolveModemAddress("aa:bb:cc:dd:ee:ff"); !errors.Is(err, errModemOffline) {
+	if _, err := resolveModemAddress(t.Context(), "aa:bb:cc:dd:ee:ff"); !errors.Is(err, errModemOffline) {
 		t.Errorf("offline MAC: got %v, want errModemOffline", err)
 	}
-	if ip, err := resolveModemAddress("00:11:22:33:44:55"); err != nil || ip != "192.0.2.50" {
+	if ip, err := resolveModemAddress(t.Context(), "00:11:22:33:44:55"); err != nil || ip != "192.0.2.50" {
 		t.Errorf("online MAC: got %q, %v", ip, err)
 	}
 }

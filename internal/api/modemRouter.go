@@ -10,12 +10,14 @@ import (
 	"net"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/modem"
 )
@@ -27,84 +29,31 @@ const (
 	dnsLookupTimeout = 2 * time.Second        // Per lookup, so a dead nameserver does not block failover
 )
 
-var macSanitizer = regexp.MustCompile(`[^0-9A-Fa-f]`)
+var macPattern = regexp.MustCompile(`(?i)^(?:[0-9a-f]{12}|(?:[0-9a-f]{2}:){5}[0-9a-f]{2}|(?:[0-9a-f]{2}-){5}[0-9a-f]{2}|(?:[0-9a-f]{4}\.){2}[0-9a-f]{4})$`)
+var hostPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.?$`)
+var errModemOffline = errors.New("modem is offline")
+var errUnknownModem = errors.New("unknown modem")
 
-// The CMTS reports 0.0.0.0 for modems that are not (fully) online; SNMP to it would hit this host.
-var errModemOffline = errors.New("modem is not online (CMTS reports IP 0.0.0.0)")
-
-func normalizeMAC(modemID string) (string, error) {
-	clean := macSanitizer.ReplaceAllString(modemID, "")
-	if len(clean) != 12 {
-		return "", fmt.Errorf("invalid MAC address: %s", modemID)
-	}
-	return strings.ToUpper(clean), nil
-}
-
-// getModemAddress converts a given modem ID in IP, hostname, or MAC address format to the expected hostname format
-func getModemAddress(modemID string) (string, error) {
-	// If modemID is a valid IP, return unchanged.
-	if ip := net.ParseIP(modemID); ip != nil {
-		return modemID, nil
-	}
-
-	// Define regex patterns for known MAC address formats.
-	colonMac := regexp.MustCompile(`^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$`)
-	dotMac := regexp.MustCompile(`^([0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$`)
-	dashMac := regexp.MustCompile(`^([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}$`)
-	plainMac := regexp.MustCompile(`^[0-9A-Fa-f]{12}$`)
-
-	// If modemID does not match any of the known MAC formats, assume it's an FQDN/hostname.
-	if !colonMac.MatchString(modemID) && !dotMac.MatchString(modemID) && !dashMac.MatchString(modemID) && !plainMac.MatchString(modemID) {
-		return modemID, nil
-	}
-
-	// Normalize: remove all non-hex characters and convert to uppercase.
-	normalizedMAC := regexp.MustCompile(`[^0-9A-Fa-f]`).ReplaceAllString(modemID, "")
-	normalizedMAC = strings.ToUpper(normalizedMAC)
-	if len(normalizedMAC) != 12 {
-		return "", fmt.Errorf("invalid MAC address: %s", modemID)
-	}
-
-	// Determine desired output format from configuration.
-	// For example, config may contain "dns-mac-format": "FF-FF-FF-FF-FF-FF" or "FFFF.FFFF.FFFF"
-	fmtStr := config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSMacFormat
-	var groupSize int
-	var sep string
-
+func modemHostname(mac string) string {
+	dns := config.Config.DocsisToolkit.CMMacDiscoveryDNS
+	size, sep := 12, ""
 	switch {
-	case strings.Contains(fmtStr, "-"):
-		groupSize = 2
-		sep = "-"
-	case strings.Contains(fmtStr, ":"):
-		groupSize = 2
-		sep = ":"
-	case strings.Contains(fmtStr, "."):
-		groupSize = 4
-		sep = "."
-	default:
-		// If no recognizable separator is present, return normalized MAC as is.
-		return fmt.Sprintf("%s%s%s",
-			config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSPrefix,
-			normalizedMAC,
-			config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSSuffix), nil
+	case strings.Contains(dns.DNSMacFormat, "-"):
+		size, sep = 2, "-"
+	case strings.Contains(dns.DNSMacFormat, ":"):
+		size, sep = 2, ":"
+	case strings.Contains(dns.DNSMacFormat, "."):
+		size, sep = 4, "."
 	}
-
-	// Split normalized MAC into groups and join with the desired separator.
 	var groups []string
-	for i := 0; i < len(normalizedMAC); i += groupSize {
-		groups = append(groups, normalizedMAC[i:i+groupSize])
+	for i := 0; i < len(mac); i += size {
+		groups = append(groups, mac[i:i+size])
 	}
-	formattedMAC := strings.Join(groups, sep)
-
-	// Return the final modem address with configured DNS prefix and suffix.
-	return fmt.Sprintf("%s%s%s",
-		config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSPrefix,
-		formattedMAC,
-		config.Config.DocsisToolkit.CMMacDiscoveryDNS.DNSSuffix), nil
+	return dns.DNSPrefix + strings.Join(groups, sep) + dns.DNSSuffix
 }
 
 // resolveModemAddress attempts to resolve the modemID to an IP address with retries
-func resolveModemAddress(modemID string) (string, error) {
+func resolveModemAddress(parent context.Context, modemID string) (string, error) {
 	if ip := net.ParseIP(modemID); ip != nil {
 		if ip.IsUnspecified() {
 			return "", errModemOffline
@@ -112,32 +61,29 @@ func resolveModemAddress(modemID string) (string, error) {
 		return modemID, nil
 	}
 
-	method := strings.ToLower(config.Config.DocsisToolkit.CMMacDiscoveryMethod)
-	if method == "db" {
-		normalized, err := normalizeMAC(modemID)
-		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	if macPattern.MatchString(modemID) {
+		normalized := strings.ToUpper(strings.NewReplacer(":", "", "-", "", ".", "").Replace(modemID))
+		if strings.EqualFold(config.Config.DocsisToolkit.CMMacDiscoveryMethod, "db") {
+			ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 			defer cancel()
 
 			ip, err := db.GetDBExt().GetModemIPByMac(ctx, normalized)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
-					return "", fmt.Errorf("no modem entry found for MAC %s", normalized)
+					return "", errUnknownModem
 				}
 				return "", fmt.Errorf("database lookup failed for MAC %s: %w", normalized, err)
 			}
 			if ip == "" {
 				return "", fmt.Errorf("no IP recorded for MAC %s", normalized)
 			}
-			if parsed := net.ParseIP(ip); parsed != nil && parsed.IsUnspecified() {
+			if parsed := net.ParseIP(ip); parsed == nil || parsed.IsUnspecified() {
 				return "", fmt.Errorf("MAC %s: %w", normalized, errModemOffline)
 			}
 			return ip, nil
 		}
+		modemID = modemHostname(normalized)
 	}
-
-	// Format the modem ID if it's a MAC address
-	modemID, _ = getModemAddress(modemID)
 	logger := logging.Logger().With(slog.String("modem_id", modemID))
 
 	// Get nameservers from config.
@@ -149,6 +95,9 @@ func resolveModemAddress(modemID string) (string, error) {
 	// Try every nameserver in turn, for up to dnsRetryCount rounds.
 	for attempt := 1; attempt <= dnsRetryCount; attempt++ {
 		for _, ns := range nameservers {
+			if parent.Err() != nil {
+				return "", parent.Err()
+			}
 			resolver := &net.Resolver{
 				PreferGo: true,
 				Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -156,20 +105,30 @@ func resolveModemAddress(modemID string) (string, error) {
 					return d.DialContext(ctx, network, net.JoinHostPort(ns, "53"))
 				},
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), dnsLookupTimeout)
+			ctx, cancel := context.WithTimeout(parent, dnsLookupTimeout)
 			start := time.Now()
 			ips, err := resolver.LookupIP(ctx, "ip", modemID)
 			cancel()
+			if parent.Err() != nil {
+				return "", parent.Err()
+			}
 			if err == nil && len(ips) > 0 {
 				observeDNSDuration(ns, "success", time.Since(start))
 				logger.Info("resolved modem address", slog.String("ip", ips[0].String()), slog.String("nameserver", ns))
+				if ips[0].IsUnspecified() {
+					return "", errModemOffline
+				}
 				return ips[0].String(), nil
 			}
 			observeDNSDuration(ns, "error", time.Since(start))
 			logger.Warn("dns resolution attempt failed", slog.Int("attempt", attempt), slog.String("nameserver", ns), slog.Any("err", err))
 		}
 		if attempt < dnsRetryCount {
-			time.Sleep(dnsRetryInterval)
+			select {
+			case <-parent.Done():
+				return "", parent.Err()
+			case <-time.After(dnsRetryInterval):
+			}
 		}
 	}
 	for _, ns := range nameservers {
@@ -178,206 +137,193 @@ func resolveModemAddress(modemID string) (string, error) {
 	return "", fmt.Errorf("DNS resolution failed for %s after %d attempts on %d nameservers", modemID, dnsRetryCount, len(nameservers))
 }
 
-// ModemRouter directs requests to specific modem functions based on URL
-func ModemRouter(w http.ResponseWriter, r *http.Request) {
-	// Split the URL path to extract modemID and function
-	pathParts := strings.Split(r.URL.Path, "/")
-	if len(pathParts) < 4 {
-		http.Error(w, "Invalid path format. Use /api/modem/<modemID>/<function>", http.StatusBadRequest)
+type modemHandler func(http.ResponseWriter, *http.Request, string)
+
+func serveModem(w http.ResponseWriter, r *http.Request, h modemHandler) {
+	id := r.PathValue("id")
+	if !validID(id) {
+		httpjson.Error(w, 400, "Invalid modem ID")
 		return
 	}
-
-	// Bulk spectrum endpoint: POST /api/modem/bulk/spectrum
-	if pathParts[3] == "bulk" && len(pathParts) > 4 && pathParts[4] == "spectrum" && r.Method == http.MethodPost {
-		var req modem.BulkRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
-			return
-		}
-		if len(req.Modems) == 0 {
-			http.Error(w, "no modems provided", http.StatusBadRequest)
-			return
-		}
-		limit := 0
-		if v := r.URL.Query().Get("concurrency"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n <= 0 {
-				http.Error(w, fmt.Sprintf("invalid concurrency: %q", v), http.StatusBadRequest)
-				return
-			}
-			limit = n
-		}
-
-		// Every requested ID ends up in the response: unresolvable ones are reported here.
-		var targets []modem.BulkTarget
-		var unresolved []modem.BulkError
-		for _, id := range req.Modems {
-			addr, err := resolveModemAddress(id)
-			if err != nil {
-				reason := "unresolved"
-				if errors.Is(err, errModemOffline) {
-					reason = "offline"
-				}
-				unresolved = append(unresolved, modem.BulkError{ModemID: id, Reason: reason, Error: err.Error()})
-				continue
-			}
-			targets = append(targets, modem.BulkTarget{ID: id, Addr: addr})
-		}
-		modem.ModemSpectrumBulkHandler(w, r, req, targets, unresolved, limit)
-		return
-	}
-
-	modemID := pathParts[3]
-	function := ""
-	if len(pathParts) > 4 {
-		function = pathParts[4]
-	}
-
-	// Firmware updates are behind a config toggle and have no backend yet.
-	if function == "updateFW" {
-		if !config.Config.DocsisToolkit.FirmwareUpdateEnabled {
-			http.Error(w, "Unsupported function: "+function, http.StatusNotFound)
-			return
-		}
-		http.Error(w, "Firmware update is not implemented", http.StatusNotImplemented)
-		return
-	}
-
-	// Attempt to resolve the modemID
-	resolvedIP, err := resolveModemAddress(modemID)
+	addr, err := resolveModemAddress(r.Context(), id)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Error resolving modem address: %v", err), http.StatusInternalServerError)
+		if errors.Is(err, errUnknownModem) {
+			httpjson.Error(w, 404, "Unknown modem")
+		} else if errors.Is(err, errModemOffline) {
+			httpjson.Error(w, 503, "Modem is offline")
+		} else {
+			httpjson.Failure(w, 502, "Modem address resolution failed", err)
+		}
 		return
 	}
-	// Parse and sanitize query parameters
-	queryParams, err := parseAndSanitizeQueryParams(r.URL.Query(), function)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Invalid query parameters: %v", err), http.StatusBadRequest)
-		return
-	}
+	h(w, r, addr)
+}
 
-	// Route to appropriate handler based on function
-	switch function {
-	case "status":
-		modem.ModemStatusHandler(w, r, resolvedIP)
-	case "avaliableFW":
-		modem.ModemAvaliableFwUpdateHandler(w, r, resolvedIP)
-	case "location":
-		modem.ModemLocationHandler(w, r, resolvedIP)
-	case "rfchannel":
-		modem.ModemRfChannelHandler(w, r, resolvedIP)
+func validID(id string) bool {
+	return len(id) <= 253 && (net.ParseIP(id) != nil || macPattern.MatchString(id) || hostPattern.MatchString(id))
+}
+
+func capture(w http.ResponseWriter, r *http.Request, kind string) {
+	switch kind {
 	case "spectrum":
-		tftpEnabled := queryParams["force_tftp"].(bool)
-		// Build setup values from sanitized map
-		setup := modem.SpectrumSetup{
-			InactivityTimeout:           queryParams["inactivity_timeout"].(int),
-			FirstSegmentCenterFrequency: queryParams["first_segment_center_frequency_hz"].(uint32),
-			LastSegmentCenterFrequency:  queryParams["last_segment_center_frequency_hz"].(uint32),
-			SegmentFrequencySpan:        queryParams["segment_frequency_span_hz"].(uint32),
-			NumBinsPerSegment:           queryParams["num_bins_per_segment"].(uint32),
-			WindowFunction:              queryParams["window_function"].(int),
-			NumberOfAverages:            queryParams["number_of_averages"].(uint),
+		opts := defaultSpectrum()
+		if readOptions(w, r, &opts) && validSpectrum(w, opts.Setup) {
+			serveModem(w, r, func(w http.ResponseWriter, r *http.Request, id string) {
+				modem.ModemSpectrumHandler(w, r, id, opts)
+			})
 		}
-		modem.ModemSpectrumHandler(w, r, resolvedIP, tftpEnabled, setup)
-	case "ofdmapreeq":
-		modem.ModemOfdmaPreEqHandler(w, r, resolvedIP)
-	case "atdmapreeq":
-		modem.ModemAtdmaPreEqHandler(w, r, resolvedIP)
-	case "ofdmconst":
-		modem.ModemOfdmConstHandler(w, r, resolvedIP)
-	case "ofdmdsmer":
-		modem.ModemOfdmMerHandler(w, r, resolvedIP)
+	case "ofdm-constellation":
+		var opts struct {
+			Offset int `json:"modulation_order_offset"`
+		}
+		if !readOptions(w, r, &opts) {
+			return
+		}
+		if opts.Offset < 0 || opts.Offset > 10 {
+			httpjson.Error(w, 400, "modulation_order_offset must be 0–10")
+			return
+		}
+		serveModem(w, r, func(w http.ResponseWriter, r *http.Request, id string) {
+			modem.ModemOfdmConstHandler(w, r, id, opts.Offset)
+		})
 	default:
-		http.Error(w, "Unsupported function: "+function, http.StatusNotFound)
+		if !readOptions(w, r, &struct{}{}) {
+			return
+		}
+		h := modem.ModemOfdmaPreEqHandler
+		if kind == "ofdm-rxmer" {
+			h = modem.ModemOfdmMerHandler
+		}
+		serveModem(w, r, h)
 	}
 }
 
-// This function is designed to sanitize user input
-func parseAndSanitizeQueryParams(queryParams map[string][]string, function string) (map[string]interface{}, error) {
-	sanitized := make(map[string]interface{})
-	// Setup defaults value is optional
-	sanitized["force_tftp"] = false
-	// Spectrum defaults
-	if function == "spectrum" {
-		sanitized["inactivity_timeout"] = 60
-		sanitized["first_segment_center_frequency_hz"] = uint32(112500000)
-		sanitized["last_segment_center_frequency_hz"] = uint32(1212500000)
-		sanitized["segment_frequency_span_hz"] = uint32(25000000)
-		sanitized["num_bins_per_segment"] = uint32(128)
-		sanitized["window_function"] = 1
-		sanitized["number_of_averages"] = uint(4)
-	}
-	// Sanitasation Logic
-	for key, values := range queryParams {
-		if len(values) == 0 {
-			continue
-		}
+func defaultSpectrum() modem.SpectrumOptions {
+	return modem.SpectrumOptions{Setup: modem.SpectrumSetup{
+		InactivityTimeout: 60, FirstSegmentCenterFrequency: 112500000,
+		LastSegmentCenterFrequency: 1212500000, SegmentFrequencySpan: 25000000,
+		NumBinsPerSegment: 128, WindowFunction: 1, NumberOfAverages: 4,
+	}}
+}
 
-		value := values[0] // Use the first value
-		switch function {
-		case "spectrum":
-			switch key {
-			case "force_tftp":
-				switch value {
-				case "true":
-					sanitized["force_tftp"] = true
-				default:
-					sanitized["force_tftp"] = false
+// DOCS-IF3-MIB spectrum analysis controls. Device-specific tuning limits still apply.
+func validSpectrum(w http.ResponseWriter, s modem.SpectrumSetup) bool {
+	var message string
+	switch {
+	case s.InactivityTimeout < 0 || s.InactivityTimeout > 86400:
+		message = "inactivity_timeout_s must be 0–86400"
+	case s.FirstSegmentCenterFrequency == 0 || s.LastSegmentCenterFrequency < s.FirstSegmentCenterFrequency:
+		message = "Expected positive, ordered segment centers"
+	case s.SegmentFrequencySpan < 1e6 || s.SegmentFrequencySpan > 900e6:
+		message = "segment_frequency_span_hz must be 1000000–900000000"
+	case s.NumBinsPerSegment < 2 || s.NumBinsPerSegment > 2048:
+		message = "num_bins_per_segment must be 2–2048"
+	case s.WindowFunction < 0 || s.WindowFunction > 7:
+		message = "window_function must be 0–7"
+	case s.NumberOfAverages < 1 || s.NumberOfAverages > 1000:
+		message = "number_of_averages must be 1–1000"
+	default:
+		return true
+	}
+	httpjson.Error(w, 400, message)
+	return false
+}
+
+const maxWorkers = 300
+
+func bulkSpectrum(w http.ResponseWriter, r *http.Request) {
+	req := modem.BulkRequest{SpectrumOptions: defaultSpectrum(), Timeout: 30}
+	if !readOptions(w, r, &req) || !validSpectrum(w, req.Setup) {
+		return
+	}
+	if len(req.Modems) == 0 || req.Timeout < 1 || req.Timeout > 300 || req.Concurrency != nil && (*req.Concurrency < 1 || *req.Concurrency > maxWorkers) {
+		httpjson.Error(w, 400, "Expected modems, concurrency of 1–300 and timeout_s of 1–300")
+		return
+	}
+	for _, id := range req.Modems {
+		if !validID(id) {
+			httpjson.Error(w, 400, "Invalid modem ID")
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(req.Timeout)*time.Second)
+	defer cancel()
+	resp := runBulk(ctx, req, modem.CaptureBulkSpectrum)
+	if r.Context().Err() != nil {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		logging.Logger().Error("bulk spectrum response failed", slog.Any("err", err))
+	}
+}
+
+// Bound live workers independently of the size of the domain. The default matches
+// six simultaneous browser connections with 50 targets each.
+func runBulk(ctx context.Context, req modem.BulkRequest, capture func(context.Context, string, string, modem.SpectrumOptions) (modem.SpectrumResponse, *modem.BulkError)) modem.BulkResponse {
+	limit := maxWorkers
+	if req.Concurrency != nil {
+		limit = *req.Concurrency
+	}
+	type outcome struct {
+		index   int
+		result  modem.SpectrumResponse
+		failure *modem.BulkError
+	}
+	out := make(chan outcome, min(limit, len(req.Modems)))
+	var next atomic.Int64
+	var seen sync.Map
+	for range cap(out) {
+		go func() {
+			for ctx.Err() == nil {
+				i := int(next.Add(1) - 1)
+				if i >= len(req.Modems) {
+					return
 				}
-			case "inactivity_timeout":
-				if iv, err := strconv.Atoi(value); err == nil && iv > 0 {
-					sanitized["inactivity_timeout"] = iv
-				} else {
-					return nil, fmt.Errorf("invalid inactivity_timeout: %q", value)
+				id := req.Modems[i]
+				o := outcome{index: i}
+				addr, err := resolveModemAddress(ctx, id)
+				if err != nil {
+					reason := "unresolved"
+					if errors.Is(err, errModemOffline) {
+						reason = "offline"
+					}
+					o.failure = &modem.BulkError{ModemID: id, Reason: reason, Error: "Modem address unavailable"}
+				} else if _, duplicate := seen.LoadOrStore(net.ParseIP(addr).String(), true); duplicate {
+					o.failure = &modem.BulkError{ModemID: id, Reason: "duplicate", Error: "Duplicate modem address"}
+				} else if ctx.Err() == nil {
+					o.result, o.failure = capture(ctx, id, addr, req.SpectrumOptions)
 				}
-			case "first_segment_center_frequency_hz":
-				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
-					sanitized["first_segment_center_frequency_hz"] = uint32(v)
-				} else {
-					return nil, fmt.Errorf("invalid first_segment_center_frequency_hz: %q", value)
+				if ctx.Err() != nil {
+					return
 				}
-			case "last_segment_center_frequency_hz":
-				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
-					sanitized["last_segment_center_frequency_hz"] = uint32(v)
-				} else {
-					return nil, fmt.Errorf("invalid last_segment_center_frequency_hz: %q", value)
-				}
-			case "segment_frequency_span_hz":
-				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
-					sanitized["segment_frequency_span_hz"] = uint32(v)
-				} else {
-					return nil, fmt.Errorf("invalid segment_frequency_span_hz: %q", value)
-				}
-			case "num_bins_per_segment":
-				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
-					sanitized["num_bins_per_segment"] = uint32(v)
-				} else {
-					return nil, fmt.Errorf("invalid num_bins_per_segment: %q", value)
-				}
-			case "window_function":
-				if iv, err := strconv.Atoi(value); err == nil && iv >= 0 {
-					sanitized["window_function"] = iv
-				} else {
-					return nil, fmt.Errorf("invalid window_function: %q", value)
-				}
-			case "number_of_averages":
-				if v, err := strconv.ParseUint(value, 10, 32); err == nil && v > 0 {
-					sanitized["number_of_averages"] = uint(v)
-				} else {
-					return nil, fmt.Errorf("invalid number_of_averages: %q", value)
+				select {
+				case out <- o:
+				case <-ctx.Done():
+					return
 				}
 			}
-		default:
-			// Do nothing
+		}()
+	}
+	resp := modem.BulkResponse{Results: []modem.SpectrumResponse{}, Errors: []modem.BulkError{}}
+	done := make([]bool, len(req.Modems))
+	for range req.Modems {
+		select {
+		case o := <-out:
+			done[o.index] = true
+			if o.failure != nil {
+				resp.Errors = append(resp.Errors, *o.failure)
+			} else {
+				resp.Results = append(resp.Results, o.result)
+			}
+		case <-ctx.Done():
+			for i, id := range req.Modems {
+				if !done[i] {
+					resp.Errors = append(resp.Errors, modem.BulkError{ModemID: id, Reason: "timeout", Error: "Capture deadline reached"})
+				}
+			}
+			return resp
 		}
 	}
-	if function == "spectrum" {
-		// Cross-field validation
-		first := sanitized["first_segment_center_frequency_hz"].(uint32)
-		last := sanitized["last_segment_center_frequency_hz"].(uint32)
-		if last < first {
-			return nil, fmt.Errorf("last_segment_center_frequency_hz must be >= first_segment_center_frequency_hz")
-		}
-	}
-	return sanitized, nil
+	return resp
 }

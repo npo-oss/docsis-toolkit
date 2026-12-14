@@ -10,15 +10,14 @@ import (
 	"math/cmplx"
 	"net"
 	"net/http"
-	"time"
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/maddyblue/go-dsp/fft"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
-	"github.com/npo-oss/docsis-toolkit/internal/tftp"
 )
 
 type OfdmaPreEqData struct {
@@ -40,34 +39,33 @@ type OfdmaPreEqData struct {
 
 type ModemOfdmaPreEqResponse struct {
 	ModemID                   string           `json:"modem_id"`
-	OfdmaPreEqMeasurementData []OfdmaPreEqData `json:"OfdmaPreEqData"`
-	Unavailable               string           `json:"unavailable,omitempty"` // why there is nothing to capture (no PNM, no eligible channel); the list is then empty
+	OfdmaPreEqMeasurementData []OfdmaPreEqData `json:"ofdma_pre_eq_data"`
+	Unavailable               string           `json:"unavailable,omitempty"`
 }
 
 // ModemOfdmaPreEqHandler handles requests to retrieve OFDMA Pre-Equalization data
 func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID string) {
 	release, ok := acquirePnmCapture(modemID)
 	if !ok {
-		http.Error(w, errPnmCaptureBusy.Error(), http.StatusServiceUnavailable)
+		httpjson.Error(w, http.StatusServiceUnavailable, errPnmCaptureBusy.Error())
 		return
 	}
 	defer release()
 
 	snmpClient, err := snmp.NewSNMPWriteClient(modemID, &config.Config.Default)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusBadGateway)
+		httpjson.Failure(w, 502, "Failed to connect to SNMP", err)
 		return
 	}
 	defer snmpClient.Conn.Close()
 
-	// Reads only, before any SET or TFTP wait: a modem without PNM or without an eligible OFDMA channel
-	// is answered at once with an empty list and the reason; not ready and SNMP failures are errors.
+	// Missing readiness is inconclusive. Skip SETs until the modem reports ready.
 	d, ready := pnmReady(snmpClient)
 	if ready {
 		d = discoverChannels(snmpClient, mib.DocsIf31CmUsOfdmaChanPreEqEnabled, 1, "OFDMA")
 	}
 	if d.code != http.StatusOK {
-		http.Error(w, d.reason, d.code)
+		httpjson.Error(w, d.code, d.reason)
 		return
 	}
 	if len(d.ifIndexes) == 0 {
@@ -78,7 +76,7 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 	var allMeasurements []OfdmaPreEqData
 	encodedIP, err := encodeIPv4Address(config.Config.DocsisToolkit.TFTPServer)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Error encoding IP address: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 500, "Error encoding IP address", err)
 		return
 	}
 
@@ -88,7 +86,7 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 		if r.Context().Err() != nil {
 			return
 		}
-		e := captureOfdmaChannel(snmpClient, modemID, ifIndex, encodedIP, prevFailed, log)
+		e := captureOfdmaChannel(snmpClient, ifIndex, encodedIP, prevFailed, log)
 		prevFailed = e.Error != ""
 		allMeasurements = append(allMeasurements, e)
 	}
@@ -98,11 +96,11 @@ func ModemOfdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 func writeOfdmaResponse(w http.ResponseWriter, response ModemOfdmaPreEqResponse) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		http.Error(w, fmt.Sprintf("Failed to send response: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 500, "Failed to send response", err)
 	}
 }
 
-func captureOfdmaChannel(snmpClient *gosnmp.GoSNMP, modemID string, ifIndex int, encodedIP []byte, recheck bool, log *slog.Logger) OfdmaPreEqData {
+func captureOfdmaChannel(snmpClient *gosnmp.GoSNMP, ifIndex int, encodedIP []byte, recheck bool, log *slog.Logger) OfdmaPreEqData {
 	log = log.With(slog.Int("ifIndex", ifIndex))
 
 	d := OfdmaPreEqData{Analysis: emptyAnalysis("ofdma", 0)}
@@ -132,10 +130,10 @@ func captureOfdmaChannel(snmpClient *gosnmp.GoSNMP, modemID string, ifIndex int,
 			return d
 		}
 	}
-	data, err := uploadOfdma(snmpClient, modemID, ifIndex, encodedIP)
+	data, err := uploadChannel(snmpClient, ifIndex, encodedIP, mib.DocsPnmCmUsPreEqFileEnable, mib.DocsPnmCmUsPreEqFileName, "PNMUsPreEq_", nil)
 	if err != nil {
 		log.Error("OFDMA capture failed", slog.Any("err", err))
-		d.Error = "OFDMA capture failed before the file could be analysed"
+		d.Error = err.Error()
 		return d
 	}
 	capture, err := parseOfdmaPreEq(data, float64(d.Analysis.TxPer1p6))
@@ -154,33 +152,6 @@ func captureOfdmaChannel(snmpClient *gosnmp.GoSNMP, modemID string, ifIndex int,
 	capture.CPSamples = d.CPSamples
 	capture.CmReported = fetchCmUsPreEqReported(snmpClient, ifIndex, log)
 	return capture
-}
-
-func uploadOfdma(snmpClient *gosnmp.GoSNMP, modemID string, ifIndex int, encodedIP []byte) ([]byte, error) {
-	fileName := fmt.Sprintf("PNMUsPreEq_%s_oa%d_%s", modemID, ifIndex, time.Now().Format("060102_150405"))
-	settings := []struct {
-		oid     string
-		value   interface{}
-		asnType gosnmp.Asn1BER
-	}{
-		{mib.DocsPnmBulkDestIpAddrType, 1, gosnmp.Integer},
-		{mib.DocsPnmBulkDestIpAddr, encodedIP, gosnmp.OctetString},
-		{mib.DocsPnmBulkDestPath, "", gosnmp.OctetString},
-		{mib.DocsPnmBulkUploadControl, 3, gosnmp.Integer},
-		{fmt.Sprintf("%s.%d", mib.DocsPnmCmUsPreEqFileName, ifIndex), fileName, gosnmp.OctetString},
-	}
-	for _, setting := range settings {
-		if err := snmp.SNMPSet(snmpClient, setting.oid, setting.value, setting.asnType); err != nil {
-			return nil, fmt.Errorf("could not prepare capture: %w", err)
-		}
-	}
-	time.Sleep(1 * time.Second) // Wait for settings to take effect
-
-	defer tftp.ExpectPNMFile(fileName)() // accept the upload even if it beats the SET reply
-	if err := snmp.SNMPSet(snmpClient, fmt.Sprintf("%s.%d", mib.DocsPnmCmUsPreEqFileEnable, ifIndex), 1, gosnmp.Integer); err != nil {
-		return nil, fmt.Errorf("could not start capture: %w", err)
-	}
-	return tftp.FetchPNMFile(fileName)
 }
 
 func parseOfdmaPreEq(byteData []byte, ofdmaTxPower float64) (OfdmaPreEqData, error) {
@@ -214,7 +185,7 @@ func parseOfdmaPreEq(byteData []byte, ofdmaTxPower float64) (OfdmaPreEqData, err
 	if firstSC+n > 102400/spacing {
 		return OfdmaPreEqData{}, fmt.Errorf("invalid OFDMA subcarrier range")
 	}
-	d := OfdmaPreEqData{ChannelID: chID, CMMAC: net.HardwareAddr(byteData[11:17]).String(), CMTSMAC: net.HardwareAddr(byteData[17:23]).String(),
+	d := OfdmaPreEqData{ChannelID: chID, CMMAC: parseMAC(byteData[11:17]), CMTSMAC: parseMAC(byteData[17:23]),
 		ZeroFreqHz: zero, FirstSC: firstSC, Analysis: emptyAnalysis("ofdma", chID)}
 	a := &d.Analysis
 	step := float64(spacing) / 1000

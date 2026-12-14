@@ -18,7 +18,6 @@ More in the [screenshots](docs/screenshots.md).
 | **Modem status** | sysDescr, software version, serial number, registration state, and last-known CMTS and MAC domain location. |
 | **RF channels** | Downstream and upstream channel power, SNR, modulation and lock status. |
 | **PNM captures** | Downstream spectrum analyzer, OFDM MER, OFDM constellation, OFDMA and ATDMA upstream pre-equalization (with group delay and amplitude ripple). |
-| **Firmware** | Recommends firmware versions from a catalogue you define. Installing firmware is not implemented yet; its UI controls stay hidden unless `firmware-update-enabled` is set. |
 | **Operations** | Prometheus `/metrics`, optional TLS and basic auth through [exporter-toolkit](https://github.com/prometheus/exporter-toolkit). |
 
 ## Quick start
@@ -107,7 +106,7 @@ cmts:                              # one entry per CMTS, keyed by lowercase host
 
 SNMPv3 is supported (`security_level`: `authPriv` by default, `authNoPriv` or `noAuthNoPriv`; protocols SHA/AES by default, MD5/DES optional) but untested: the maintainer's network is SNMPv2c only. It should work; reports either way are welcome.
 
-Restart the toolkit. The UI is available immediately while the collector polls each CMTS in the background. A banner shows until the first pass finishes, and `GET /api/status` reports `starting` until then and `ready` afterwards. Inventory from earlier runs stays available in the meantime.
+Restart the toolkit. The UI is available immediately while the collector polls each CMTS in the background. A banner shows until the first pass finishes, and `GET /api/v1/status` reports `starting` until then and `ready` afterwards. Inventory from earlier runs stays available in the meantime.
 
 ### Looking up modems
 
@@ -126,7 +125,7 @@ Captures make the modem upload a file to `tftp-server`. Choose how the toolkit g
 | `local` | Another TFTP server writes into a directory the toolkit can read | Reads the file from `./pnm/` in the working directory (`/data/pnm` in Docker). |
 | `http` | Your TFTP server also serves its files over HTTP | Downloads the file from `http://<tftp-server>/<filename>`. |
 
-Spectrum captures over SNMP do not need TFTP. Add `?force_tftp=true` to request a file-based capture instead.
+Spectrum captures over SNMP do not need TFTP. Send `{"force_tftp":true}` in the JSON body to request a file-based capture instead.
 
 ### Firmware catalogue (optional)
 
@@ -144,7 +143,6 @@ modem-firmware:
 
 The model and current version are parsed from the modem's `sysDescr` (`<<MODEL: …; SW_REV: …>>`).
 
-`docsis-toolkit.firmware-update-enabled` (default `false`) shows the firmware update controls in the web UI and enables `POST /api/modem/{id}/updateFW`. The update backend is not implemented yet, so the endpoint answers `501 Not Implemented` when the toggle is on and `404` when it is off. Leave the toggle off in production.
 
 The full field reference is in [docs/backend.md](docs/backend.md#configuration-reference).
 
@@ -165,40 +163,41 @@ Set `debug: true` in the config or `DEBUG=true` in the environment for verbose l
 
 ## Using the API
 
-Everything the UI shows is available as JSON under `/api`:
+Use `/api/v1` for JSON diagnostics. GET reads data. POST starts a capture and waits for its result. Send capture options as JSON.
 
 ```bash
 # Modem status by MAC, IP or hostname
-curl -s http://localhost:8080/api/modem/AA:BB:CC:DD:EE:FF/status
+curl -s http://localhost:8080/api/v1/modems/AA:BB:CC:DD:EE:FF/status
 
 # Downstream RF channels
-curl -s http://localhost:8080/api/modem/192.0.2.50/rfchannel
+curl -s http://localhost:8080/api/v1/modems/192.0.2.50/rf-channels
 
 # Spectrum capture with custom range
-curl -s "http://localhost:8080/api/modem/192.0.2.50/spectrum?first_segment_center_frequency_hz=258000000&last_segment_center_frequency_hz=858000000"
+curl -s http://localhost:8080/api/v1/modems/192.0.2.50/captures/spectrum \
+  --json '{"setup":{"first_segment_center_frequency_hz":258000000,"last_segment_center_frequency_hz":858000000}}'
 
 # CMTS inventory
-curl -s http://localhost:8080/api/cmts/cmtslist
-curl -s "http://localhost:8080/api/cmts/modem-tree?cmts=cmts1.example.com"
+curl -s http://localhost:8080/api/v1/cmts
+curl -s "http://localhost:8080/api/v1/cmts/modem-tree?cmts=cmts1.example.com"
 ```
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/modem/{id}/status` | Modem status and CMTS location |
-| `GET /api/modem/{id}/location` | CMTS, MAC domain and upstream the modem is registered on, looked up live on the CMTSs |
-| `GET /api/modem/{id}/rfchannel` | Downstream and upstream channel data |
-| `GET /api/modem/{id}/spectrum` | Downstream spectrum capture |
-| `GET /api/modem/{id}/ofdmdsmer` | OFDM downstream MER (PNM) |
-| `GET /api/modem/{id}/ofdmconst` | OFDM constellation (PNM) |
-| `GET /api/modem/{id}/ofdmapreeq` | OFDMA upstream pre-EQ (PNM) |
-| `GET /api/modem/{id}/atdmapreeq` | ATDMA upstream pre-EQ (SNMP) |
-| `GET /api/modem/{id}/avaliableFW` | Firmware recommendations |
-| `POST /api/modem/bulk/spectrum` | Spectrum captures for many modems (`?timeout=`, `?concurrency=`); every modem is reported in `results` or `errors` |
-| `GET /api/cmts/cmtslist` | Configured CMTSs |
-| `GET /api/cmts/modem-tree` | Modems by CMTS and MAC domain (`?cmts=`, `&domain=`) |
-| `GET /api/cmts/{hostname}/status` | CMTS uptime and registration counts |
-| `GET /api/cmts/{hostname}/macdomainlist` | MAC domains with modem counts |
-| `GET /api/status` | `starting` until the first collection pass ends, then `ready` (always HTTP 200) |
+| `GET /api/v1/modems/{id}/status` | Modem status and CMTS location |
+| `GET /api/v1/modems/{id}/location` | CMTS, MAC domain and upstream the modem is registered on, looked up live on the CMTSs |
+| `GET /api/v1/modems/{id}/rf-channels` | Downstream and upstream channel data |
+| `POST /api/v1/modems/{id}/captures/spectrum` | Downstream spectrum capture |
+| `POST /api/v1/modems/{id}/captures/ofdm-rxmer` | OFDM downstream MER (PNM) |
+| `POST /api/v1/modems/{id}/captures/ofdm-constellation` | OFDM constellation (PNM) |
+| `POST /api/v1/modems/{id}/captures/ofdma-preeq` | OFDMA upstream pre-EQ (PNM) |
+| `GET /api/v1/modems/{id}/atdma-preeq` | ATDMA upstream pre-EQ (SNMP) |
+| `GET /api/v1/modems/{id}/firmware` | Firmware recommendations |
+| `POST /api/v1/modems/bulk/captures/spectrum` | Spectrum captures with JSON `modems`, optional `timeout_s` and `concurrency`. Inspect both `results` and `errors`. |
+| `GET /api/v1/cmts` | Configured CMTSs |
+| `GET /api/v1/cmts/modem-tree` | Modems by CMTS and MAC domain (`?cmts=`, `&domain=`) |
+| `GET /api/v1/cmts/{hostname}/status` | CMTS uptime and registration counts |
+| `GET /api/v1/cmts/{hostname}/mac-domains` | MAC domains with modem counts |
+| `GET /api/v1/status` | `starting` until the first collection pass ends, then `ready` (always HTTP 200) |
 | `GET /metrics` | Prometheus metrics |
 
 Parameters, response shapes and metric names are documented in [docs/backend.md](docs/backend.md).
@@ -254,7 +253,7 @@ go fmt ./...
 | --- | --- |
 | `cmd/docsis-toolkit/` | Entry point, HTTP server and flags |
 | `config/` | Configuration loading |
-| `internal/api/` | HTTP routers for `/api/modem` and `/api/cmts` |
+| `internal/api/` | HTTP routers for `/api/v1/modems` and `/api/v1/cmts` |
 | `internal/modem/`, `internal/cmts/` | SNMP and PNM handlers and parsers |
 | `internal/collector/` | Background CMTS and modem collectors |
 | `internal/db/` | SQLite schema and queries (Go code generated by sqlc) |

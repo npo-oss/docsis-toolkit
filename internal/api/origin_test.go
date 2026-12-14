@@ -15,7 +15,7 @@ func TestSameOriginOnly(t *testing.T) {
 		"same-site":   http.StatusForbidden,
 		"cross-site":  http.StatusForbidden,
 	} {
-		r := httptest.NewRequest(http.MethodGet, "/api/modem/192.0.2.1/ofdmdsmer", nil)
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/modems/192.0.2.1/captures/ofdm-rxmer", nil)
 		if site != "" {
 			r.Header.Set("Sec-Fetch-Site", site)
 		}

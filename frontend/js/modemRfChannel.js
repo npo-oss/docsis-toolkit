@@ -14,8 +14,8 @@ function fetchModemRfChannel(modemId) {
     modemUi.loadStatus(modemId, { tableId: statusTableId })
         .then(() => api.getRfChannel(modemId))
         .then(data => {
-            const downstreamChannels = data.DocsDownChannel;
-            const upstreamChannels = data.DocsUpChannel;
+            const downstreamChannels = data.docs_down_channel;
+            const upstreamChannels = data.docs_up_channel;
 
             if (!downstreamChannels || downstreamChannels.length === 0) {
                 rfChannelDownstreamTable.innerHTML = "<tr><td colspan='12' class='text-center'>No downstream RF channel data available.</td></tr>";
@@ -23,27 +23,25 @@ function fetchModemRfChannel(modemId) {
                 downstreamChannels.sort((a, b) => a.center_freq_in_mhz - b.center_freq_in_mhz);
                 let downstreamTableContent = `
                     <tr>
-                        <th>ID</th>
+                        <th>Interface</th>
                         <th>Channel Type</th>
                         <th>Frequency (MHz)</th>
-                        <th>Width (MHz)</th>
                         <th>Power (dBmV)</th>
                         <th>MER (dB)</th>
-                        <th>BER Corrected</th>
-                        <th>BER Uncorrectable</th>
+                        <th>Corrected ratio</th>
+                        <th>Uncorrectable ratio</th>
                     </tr>
                 `;
                 downstreamChannels.forEach(channel => {
                     downstreamTableContent += `
                         <tr>
-                            <td>${channel.id}</td>
+                            <td>${channel.ifindex}</td>
                             <td>${channel.type}</td>
                             <td>${channel.center_freq_in_mhz || '-'}</td>
-                            <td>${channel.width || '-'}</td>
-                            <td>${channel.power || '-'}</td>
-                            <td>${channel.mer || '-'}</td>
-                            <td>${channel.ber_corrected !== undefined ? channel.ber_corrected.toExponential(2) : '-'}</td>
-                            <td>${channel.ber_uncorrectable !== undefined ? channel.ber_uncorrectable.toExponential(2) : '-'}</td>
+                            <td>${channel.power_dbmv ?? '-'}</td>
+                            <td>${channel.mer_db ?? '-'}</td>
+                            <td>${channel.corrected_ratio != null ? channel.corrected_ratio.toExponential(2) : '-'}</td>
+                            <td>${channel.uncorrectable_ratio != null ? channel.uncorrectable_ratio.toExponential(2) : '-'}</td>
                         </tr>
                     `;
                 });
@@ -56,12 +54,12 @@ function fetchModemRfChannel(modemId) {
                 upstreamChannels.sort((a, b) => a.center_freq_in_mhz - b.center_freq_in_mhz);
                 let upstreamTableContent = `
                     <tr>
-                        <th>ID</th>
+                        <th>Interface</th>
                         <th>Channel Type</th>
                         <th>Frequency (MHz)</th>
                         <th>Width (MHz)</th>
                         <th>Tx Power (dBmV)</th>
-                        <th>CMTS Rx Delta (dBmV)</th>
+                        <th>CMTS Rx Delta (dB)</th>
                         <th>SNR</th>
                         <th>T3</th>
                         <th>T4</th>
@@ -74,23 +72,24 @@ function fetchModemRfChannel(modemId) {
                 upstreamChannels.forEach(channel => {
                     upstreamTableContent += `
                         <tr>
-                            <td>${channel.id}</td>
+                            <td>${channel.ifindex}</td>
                             <td>${channel.type}</td>
                             <td>${channel.center_freq_in_mhz || '-'}</td>
-                            <td>${channel.width || '-'}</td>
-                            <td>${channel.power || '-'}</td>
-                            <td>${channel.rx_power !== undefined ? channel.rx_power : '-'}</td>
-                            <td>${channel.us_snr || '-'}</td>
-                            <td>${channel.t3_timeouts || '-'}</td>
-                            <td>${channel.t4_timeouts || '-'}</td>
-                            <td>${channel.correcteds !== undefined ? channel.correcteds.toExponential(2) : '-'}</td>
-                            <td>${channel.uncorrectables !== undefined ? channel.uncorrectables.toExponential(2) : '-'}</td>
-                            <td>${channel.mod_prof || '-'}</td>
-                            <td>${channel.ranging_status || '-'}</td>
+                            <td>${channel.cmts?.width_mhz ?? '-'}</td>
+                            <td>${channel.power_dbmv ?? '-'}</td>
+                            <td>${channel.cmts?.rx_delta_db ?? '-'}</td>
+                            <td>${channel.cmts?.us_snr_db ?? '-'}</td>
+                            <td>${channel.t3_timeouts ?? '-'}</td>
+                            <td>${channel.t4_timeouts ?? '-'}</td>
+                            <td>${channel.cmts?.correcteds != null ? channel.cmts?.correcteds.toExponential(2) : '-'}</td>
+                            <td>${channel.cmts?.uncorrectables != null ? channel.cmts?.uncorrectables.toExponential(2) : '-'}</td>
+                            <td>${channel.cmts?.modulation_profile ?? '-'}</td>
+                            <td>${channel.ranging_status ?? '-'}</td>
                         </tr>
                     `;
                 });
                 rfChannelUpstreamTable.innerHTML = upstreamTableContent;
+                if (data.warning) rfChannelUpstreamTable.createCaption().textContent = data.warning;
             }
         })
         .catch(error => {

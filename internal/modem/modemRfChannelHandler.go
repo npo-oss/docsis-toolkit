@@ -11,116 +11,49 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/cmts"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 // RFDownChannel represents a single downstream channel.
 type RFDownChannel struct {
-	ID               int      `json:"id"`
+	ID               int      `json:"ifindex"`
 	Type             string   `json:"type"`
-	CenterFreqMhz    float64  `json:"center_freq_in_mhz"`
-	Width            *float64 `json:"width,omitempty"`
-	Modulation       *int     `json:"modulation,omitempty"`
-	Power            *float64 `json:"power,omitempty"`
-	CWGood           *uint64  `json:"cw_good,omitempty"`
-	CWCorrected      *uint64  `json:"cw_corrected,omitempty"`
-	CWUncorrectable  *uint64  `json:"cw_uncorrectable,omitempty"`
-	BERCorrected     *float64 `json:"ber_corrected,omitempty"`
-	BERUncorrectable *float64 `json:"ber_uncorrectable,omitempty"`
-	RxMER            *float64 `json:"mer,omitempty"`
+	CenterFreqMhz    *float64 `json:"center_freq_in_mhz"`
+	Power            *float64 `json:"power_dbmv"`
+	CWGood           *uint64  `json:"cw_good"`
+	CWCorrected      *uint64  `json:"cw_corrected"`
+	CWUncorrectable  *uint64  `json:"cw_uncorrectable"`
+	BERCorrected     *float64 `json:"corrected_ratio"`
+	BERUncorrectable *float64 `json:"uncorrectable_ratio"`
+	RxMER            *float64 `json:"mer_db"`
 }
 
 // RFUpChannel represents a single upstream channel.
 type RFUpChannel struct {
-	ID              int      `json:"id"`
-	Type            string   `json:"type"`
-	CenterFreqMhz   float64  `json:"center_freq_in_mhz"`
-	Width           *float64 `json:"width,omitempty"`
-	Power           *float64 `json:"power,omitempty"`
-	T3Timeout       *uint    `json:"t3_timeouts,omitempty"`
-	T4Timeout       *uint    `json:"t4_timeouts,omitempty"`
-	RangingAborteds *uint    `json:"ranging_aborteds,omitempty"`
-	RangingStatus   *float64 `json:"ranging_status,omitempty"`
+	ID            int                       `json:"ifindex"`
+	Type          string                    `json:"type"`
+	CenterFreqMhz *float64                  `json:"center_freq_in_mhz"`
+	Power         *float64                  `json:"power_dbmv"`
+	T3Timeout     *uint                     `json:"t3_timeouts"`
+	T4Timeout     *uint                     `json:"t4_timeouts"`
+	CMTS          *cmts.ExtendedRFUpChannel `json:"cmts"`
+	RangingStatus *float64                  `json:"ranging_status"`
 }
 
-// MergedRFUpChannel is a superset of RFUpChannel and extended upstream data.
-type MergedRFUpChannel struct {
-	ID              int      `json:"id"`
-	Type            string   `json:"type"`
-	CenterFreqMhz   float64  `json:"center_freq_in_mhz"`
-	Power           *float64 `json:"power,omitempty"`
-	T3Timeout       *uint    `json:"t3_timeouts,omitempty"`
-	T4Timeout       *uint    `json:"t4_timeouts,omitempty"`
-	RangingAborteds *uint    `json:"ranging_aborteds,omitempty"`
-	RangingStatus   *float64 `json:"ranging_status,omitempty"`
-
-	// Extended fields.
-	CMTSUsID          int     `json:"cmts_us_id"`
-	RxPower           float64 `json:"rx_power"`
-	UsSNR             float64 `json:"us_snr"`
-	Unerroreds        int     `json:"unerroreds"`
-	Correcteds        int     `json:"correcteds"`
-	Uncorrectables    int     `json:"uncorrectables"`
-	BER               float64 `json:"ber"`
-	ModulationProfile float64 `json:"mod_prof"`
-	Width             float64 `json:"width,omitempty"`
-}
-
-// RfChannelResponse represents the combined response.
 type RfChannelResponse struct {
-	ModemID         string                     `json:"modem_id"`
-	DocsDownChannel []RFDownChannel            `json:"DocsDownChannel"`
-	DocsUpChannel   []RFUpChannel              `json:"-"`
-	Extended        []cmts.ExtendedRFUpChannel `json:"-"`
-	MergedUpChannel []MergedRFUpChannel        `json:"DocsUpChannel,omitempty"`
+	ModemID         string          `json:"modem_id"`
+	DocsDownChannel []RFDownChannel `json:"docs_down_channel"`
+	DocsUpChannel   []RFUpChannel   `json:"docs_up_channel"`
+	Warning         string          `json:"warning,omitempty"`
 }
 
-// mergeUpChannels merges the base upstream channel slice with the extended data
-// by matching on CenterFreqMhz. If an extended entry exists for a given channel,
-// its extra fields are merged.
-func mergeUpChannels(bases []RFUpChannel, exts []cmts.ExtendedRFUpChannel) []MergedRFUpChannel {
-	// Build a map from center frequency to extended channel data.
-	extMap := make(map[float64]cmts.ExtendedRFUpChannel)
-	for _, e := range exts {
-		extMap[e.CenterFreqMhz] = e
-	}
-
-	merged := make([]MergedRFUpChannel, 0, len(bases))
-	for _, base := range bases {
-		mergedCh := MergedRFUpChannel{
-			ID:            base.ID,
-			Type:          base.Type,
-			CenterFreqMhz: base.CenterFreqMhz,
-			//Width:           base.Width,
-			Power:           base.Power,
-			T3Timeout:       base.T3Timeout,
-			T4Timeout:       base.T4Timeout,
-			RangingAborteds: base.RangingAborteds,
-			RangingStatus:   base.RangingStatus,
-		}
-		if ext, ok := extMap[base.CenterFreqMhz]; ok {
-			mergedCh.CMTSUsID = ext.CMTSUsID
-			mergedCh.RxPower = ext.RxPower
-			mergedCh.UsSNR = ext.UsSNR
-			mergedCh.Unerroreds = ext.Unerroreds
-			mergedCh.Correcteds = ext.Correcteds
-			mergedCh.Uncorrectables = ext.Uncorrectables
-			mergedCh.BER = ext.BER
-			mergedCh.ModulationProfile = ext.ModulationProfile
-			mergedCh.Width = ext.Width
-		}
-		merged = append(merged, mergedCh)
-	}
-	return merged
-}
-
-// ModemRfChannelHandler is the entrypoint for handling RF channel requests.
 func ModemRfChannelHandler(w http.ResponseWriter, r *http.Request, modemID string) {
 	// Note: The third parameter is maxRepetitions (set to 10).
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default, uint32(10))
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 502, "Failed to connect to SNMP", err)
 		return
 	}
 	defer snmpClient.Conn.Close()
@@ -128,7 +61,7 @@ func ModemRfChannelHandler(w http.ResponseWriter, r *http.Request, modemID strin
 	// Fetch both upstream and downstream channels in one unified call.
 	resp, err := FetchRfChannel(snmpClient)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to fetch RF channel data: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 502, "Failed to fetch RF channel data", err)
 		return
 	}
 	resp.ModemID = modemID
@@ -136,21 +69,21 @@ func ModemRfChannelHandler(w http.ResponseWriter, r *http.Request, modemID strin
 	// Retrieve the extended upstream channel data.
 	ext, err := cmts.GetExtendedRFUpChannelsForModem(modemID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to fetch extended upstream channel data: %v", err), http.StatusInternalServerError)
-		return
+		config.LogDebug("RF upstream enrichment failed: %v", err)
+		resp.Warning = "CMTS upstream measurements unavailable"
 	}
-
-	// Merge upstream channel data based on CenterFreqMhz.
-	merged := mergeUpChannels(resp.DocsUpChannel, ext)
-	resp.MergedUpChannel = merged
-
-	// Optionally, clear original DocsUpChannel if only merged data is desired.
-	// resp.DocsUpChannel = nil
-
+	for i, channel := range resp.DocsUpChannel {
+		for _, e := range ext {
+			if channel.CenterFreqMhz != nil && *channel.CenterFreqMhz == e.CenterFreqMhz {
+				resp.DocsUpChannel[i].CMTS = &e
+				break
+			}
+		}
+	}
 	// Send JSON response.
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		http.Error(w, fmt.Sprintf("Failed to encode response: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 500, "Failed to encode response", err)
 	}
 }
 
@@ -160,7 +93,6 @@ func ModemRfChannelHandler(w http.ResponseWriter, r *http.Request, modemID strin
 func FetchRfChannel(snmpClient *gosnmp.GoSNMP) (RfChannelResponse, error) {
 	// Prepare maps for downstream parameters.
 	downFreqMap := make(map[int]float64)
-	downWidthMap := make(map[int]float64)
 	downPowerMap := make(map[int]float64)
 	downCWGoodMap := make(map[int]uint64)
 	downCWCorrectedMap := make(map[int]uint64)
@@ -169,11 +101,9 @@ func FetchRfChannel(snmpClient *gosnmp.GoSNMP) (RfChannelResponse, error) {
 
 	// Prepare maps for upstream parameters.
 	upFreqMap := make(map[int]float64)
-	upWidthMap := make(map[int]float64)
 	upPowerMap := make(map[int]float64)
 	upT3TimeoutMap := make(map[int]uint)
 	upT4TimeoutMap := make(map[int]uint)
-	upAbortedsMap := make(map[int]uint)
 	upRangingStatusMap := make(map[int]float64)
 
 	// Unified walk configuration.
@@ -187,19 +117,14 @@ func FetchRfChannel(snmpClient *gosnmp.GoSNMP) (RfChannelResponse, error) {
 		// Upstream channels.
 		//
 		{oid: mib.DocsIfUpChannelFrequency, targetMap: upFreqMap, scale: 1e6},
-		//{oid: mib.DocsIfUpChannelWidth, targetMap: upWidthMap, scale: 1e6},
 		{oid: mib.DocsIf3CmStatusUsTxPower, targetMap: upPowerMap, scale: 10},
 		{oid: mib.DocsIf3CmStatusUsT3Timeouts, targetMap: upT3TimeoutMap, scale: 1},
 		{oid: mib.DocsIf3CmStatusUsT4Timeouts, targetMap: upT4TimeoutMap, scale: 1},
-		// Uncomment the next line if ranging aborteds are required.
-		// {oid: mib.DocsIf3CmStatusUsRangingAborteds, targetMap: upAbortedsMap, scale: 1},
 		{oid: mib.DocsIf3CmStatusUsRangingStatus, targetMap: upRangingStatusMap, scale: 1},
 		//
 		// Downstream channels.
 		//
 		{oid: mib.DocsIfDownChannelFrequency, targetMap: downFreqMap, scale: 1e6}, // Convert Hz to MHz.
-		// Uncomment the next line if width data is required.
-		// {oid: mib.DocsIfDownChannelWidth, targetMap: downWidthMap, scale: 1e6},
 		{oid: mib.DocsIfDownChannelPower, targetMap: downPowerMap, scale: 10},
 		{oid: mib.DocsIfSigQExtUnerroreds, targetMap: downCWGoodMap, scale: 1},
 		{oid: mib.DocsIfSigQExtCorrecteds, targetMap: downCWCorrectedMap, scale: 1},
@@ -226,21 +151,26 @@ func FetchRfChannel(snmpClient *gosnmp.GoSNMP) (RfChannelResponse, error) {
 	config.LogDebug("RfChannel SNMP walking took: %v", duration)
 
 	// Build downstream channels.
-	var downChannels []RFDownChannel
+	downChannels := []RFDownChannel{}
 	for index, freq := range downFreqMap {
 		channelType := "sc-qam"
 		if freq == 0 {
 			channelType = "ofdm"
 		}
 		ch := RFDownChannel{
-			ID:            index,
-			Type:          channelType,
-			CenterFreqMhz: freq,
-			Width:         ptrIfExists(downWidthMap, index),
-			Power:         ptrIfExists(downPowerMap, index),
-			RxMER:         ptrIfExists(downRxMerMap, index),
+			ID:   index,
+			Type: channelType,
+
+			Power: ptrIfExists(downPowerMap, index),
+			RxMER: ptrIfExists(downRxMerMap, index),
 		}
 		// Calculate BER if all counter values are available.
+		if freq > 0 {
+			ch.CenterFreqMhz = &freq
+		}
+		ch.CWGood = ptrIfExists(downCWGoodMap, index)
+		ch.CWCorrected = ptrIfExists(downCWCorrectedMap, index)
+		ch.CWUncorrectable = ptrIfExists(downCWUncorrectableMap, index)
 		if good, ok1 := downCWGoodMap[index]; ok1 {
 			if corrected, ok2 := downCWCorrectedMap[index]; ok2 {
 				if uncorrectable, ok3 := downCWUncorrectableMap[index]; ok3 {
@@ -258,22 +188,23 @@ func FetchRfChannel(snmpClient *gosnmp.GoSNMP) (RfChannelResponse, error) {
 	}
 
 	// Build upstream channels.
-	var upChannels []RFUpChannel
+	upChannels := []RFUpChannel{}
 	for index, freq := range upFreqMap {
 		channelType := "atdma"
 		if freq == 0 {
 			channelType = "ofdma"
 		}
 		ch := RFUpChannel{
-			ID:              index,
-			Type:            channelType,
-			CenterFreqMhz:   freq,
-			Width:           ptrIfExists(upWidthMap, index),
-			Power:           ptrIfExists(upPowerMap, index),
-			T3Timeout:       ptrIfExists(upT3TimeoutMap, index),
-			T4Timeout:       ptrIfExists(upT4TimeoutMap, index),
-			RangingAborteds: ptrIfExists(upAbortedsMap, index),
-			RangingStatus:   ptrIfExists(upRangingStatusMap, index),
+			ID:   index,
+			Type: channelType,
+
+			Power:         ptrIfExists(upPowerMap, index),
+			T3Timeout:     ptrIfExists(upT3TimeoutMap, index),
+			T4Timeout:     ptrIfExists(upT4TimeoutMap, index),
+			RangingStatus: ptrIfExists(upRangingStatusMap, index),
+		}
+		if freq > 0 {
+			ch.CenterFreqMhz = &freq
 		}
 		upChannels = append(upChannels, ch)
 	}

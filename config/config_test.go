@@ -10,9 +10,6 @@ func TestLoadExampleConfig(t *testing.T) {
 	if err := LoadConfig("../config.yaml.example"); err != nil {
 		t.Fatal(err)
 	}
-	if Config.DocsisToolkit.FirmwareUpdateEnabled {
-		t.Fatal("firmware updates must be disabled by default")
-	}
 }
 
 func TestLoadConfigCollectorIntervals(t *testing.T) {

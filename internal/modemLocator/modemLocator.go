@@ -15,7 +15,7 @@ import (
 type ModemLocation struct {
 	CMTSHostname    string `json:"cmts_hostname"`
 	CMTSIndex       int    `json:"cmts_modem_index"`
-	LastUpdateDelta uint32 `json:"last_cm_status_change"`
+	LastUpdateDelta uint32 `json:"last_cm_status_change_ticks"`
 	CMTSUsIfIndex   int    `json:"cmts_us_index"`
 	CMTSMdIfIndex   int    `json:"cmts_md_index"`
 	CMTSUsIfName    string `json:"cmts_us_name"`

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
@@ -14,7 +15,7 @@ import (
 // CMTSStatusResponse represents the JSON response for the CMTS status endpoint
 type CMTSStatusResponse struct {
 	Hostname   string            `json:"hostname"`
-	SysUptime  uint32            `json:"sys_uptime"`
+	SysUptime  uint32            `json:"sys_uptime_ticks"`
 	ModemCount map[string]uint64 `json:"modem_count"`
 }
 
@@ -27,7 +28,7 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	snmpClient, err := snmp.NewSNMPClient(hostname, cmtsConfig)
 	if err != nil {
 		config.LogDebug("status: cmts=%s snmp connect error=%v", hostname, err)
-		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 502, "Failed to connect to SNMP", err)
 		return
 	}
 	defer snmpClient.Conn.Close()
@@ -43,7 +44,7 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	}
 	if err != nil {
 		config.LogDebug("status: cmts=%s uptime get error=%v", hostname, err)
-		http.Error(w, "Failed to retrieve system uptime", http.StatusInternalServerError)
+		httpjson.Error(w, http.StatusBadGateway, "Failed to retrieve system uptime")
 		return
 	}
 
@@ -52,7 +53,7 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	modemStatusWalkResults, err := snmp.SNMPWalk(snmpClient, mib.DocsIf3CmtsCmRegStatusValue)
 	if err != nil {
 		config.LogDebug("status: cmts=%s modem status walk error=%v", hostname, err)
-		http.Error(w, "Failed to retrieve modem counts", http.StatusInternalServerError)
+		httpjson.Error(w, http.StatusBadGateway, "Failed to retrieve modem counts")
 		return
 	}
 
@@ -79,7 +80,7 @@ func CMTSStatusHandler(w http.ResponseWriter, r *http.Request, hostname string, 
 	// Send JSON response
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
+		httpjson.Error(w, http.StatusInternalServerError, "Failed to encode response")
 	}
 	// Log summary after successful response encode
 	total := uint64(0)

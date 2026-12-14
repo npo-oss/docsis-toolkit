@@ -77,8 +77,6 @@
 
     <!-- Inline asset manifest to avoid extra RTTs on dynamic page script loads -->
     <script>
-      // Feature toggles from the server configuration
-      window.FEATURES = { firmwareUpdate: {{ .FirmwareUpdate }} };
       // Generated server-side via template helper; maps plain paths to hashed, immutable URLs
       window.ASSETS = {
         "/js/modemStatus.js": "{{ asset "/js/modemStatus.js" }}",

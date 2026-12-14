@@ -391,7 +391,7 @@
     const seeded = {};
     if (modem.vendor) seeded.vendor = modem.vendor;
     if (modem.model) seeded.model = modem.model;
-    if (modem.docsDevSwCurrentVers) seeded.docsDevSwCurrentVers = modem.docsDevSwCurrentVers;
+    if (modem.docs_dev_sw_current_vers) seeded.docs_dev_sw_current_vers = modem.docs_dev_sw_current_vers;
     modemDetailsCache.set(mac, { data: seeded, fetchedAt: Date.now(), live: false });
     updateModemMeta(mac);
 
@@ -527,7 +527,7 @@
       const details = [];
       if (data.vendor) details.push({ label: 'Vendor', value: data.vendor, hideLabel: true });
       if (data.model) details.push({ label: 'Model', value: data.model, hideLabel: true });
-      if (data.docsDevSwCurrentVers) details.push({ label: 'SW', value: data.docsDevSwCurrentVers });
+      if (data.docs_dev_sw_current_vers) details.push({ label: 'SW', value: data.docs_dev_sw_current_vers });
       renderModemDetails(node, details, { stale: Boolean(entry && Date.now() - entry.fetchedAt >= CACHE_TTL_MS), live: Boolean(entry && entry.live) });
       return;
     }

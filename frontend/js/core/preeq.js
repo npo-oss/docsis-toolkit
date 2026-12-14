@@ -143,8 +143,8 @@
         });
       });
     }
-    const us = atdma?.AtdmaPreEqData || [];
-    const oa = ofdma?.OfdmaPreEqData || [];
+    const us = atdma?.atdma_pre_eq_data || [];
+    const oa = ofdma?.ofdma_pre_eq_data || [];
     add('ATDMA', us, 'us');
     add('OFDMA', oa, 'oa');
     return rows.sort((a, b) => (a.sortMhz ?? Infinity) - (b.sortMhz ?? Infinity));

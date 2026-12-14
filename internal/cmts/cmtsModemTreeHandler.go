@@ -3,9 +3,12 @@ package cmts
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"encoding/hex"
+	"encoding/json/v2"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 )
 
 // CMTSModemTreeHandler returns modems grouped by CMTS hostname and mac-domain.
@@ -22,17 +26,34 @@ import (
 // - domain (optional): mac-domain interface name (ifName). Requires `cmts`.
 //
 // Examples:
-// - GET /api/cmts/modem-tree
-// - GET /api/cmts/modem-tree?cmts=hostname.xyz
-// - GET /api/cmts/modem-tree?cmts=hostname.xyz&domain=Md123:123/0.0
+// - GET /api/v1/cmts/modem-tree
+// - GET /api/v1/cmts/modem-tree?cmts=hostname.xyz
+// - GET /api/v1/cmts/modem-tree?cmts=hostname.xyz&domain=Md123:123/0.0
 func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		httpjson.Error(w, 400, "Invalid filter")
+		return
+	}
+	for key, vals := range q {
+		if len(vals) != 1 || strings.TrimSpace(vals[0]) == "" || (key != "cmts" && key != "domain" && key != "modems") {
+			httpjson.Error(w, 400, "Invalid modem-tree filter")
+			return
+		}
+	}
 	cmtsHostname := strings.TrimSpace(q.Get("cmts"))
 	mdName := strings.TrimSpace(q.Get("domain"))
-	includeModems := parseBoolDefault(q.Get("modems"), mdName != "")
+	includeModems := mdName != ""
+	if q.Has("modems") {
+		includeModems, err = strconv.ParseBool(q.Get("modems"))
+		if err != nil || (!includeModems && mdName != "") {
+			httpjson.Error(w, 400, "Invalid modems filter")
+			return
+		}
+	}
 	if cmtsHostname == "" && mdName != "" {
-		http.Error(w, "missing required 'cmts' when 'domain' is provided", http.StatusBadRequest)
+		httpjson.Error(w, http.StatusBadRequest, "missing required 'cmts' when 'domain' is provided")
 		return
 	}
 	config.LogDebug("modem-tree: start cmts=%q domain=%q modems=%v", cmtsHostname, mdName, includeModems)
@@ -40,7 +61,7 @@ func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 	database, err := db.OpenReadDB("docsis-toolkit.db")
 	if err != nil {
 		config.LogDebug("modem-tree: db open error=%v", err)
-		http.Error(w, fmt.Sprintf("Failed to initialize database connection: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 500, "Failed to initialize database connection", err)
 		return
 	}
 	defer database.Close()
@@ -54,7 +75,7 @@ func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 		rows, err := queries.GetCmtsDomainSummaryAll(r.Context())
 		if err != nil {
 			config.LogDebug("modem-tree: summary-all query error=%v", err)
-			http.Error(w, fmt.Sprintf("Failed to retrieve domain summary: %v", err), http.StatusInternalServerError)
+			httpjson.Failure(w, 500, "Failed to retrieve domain summary", err)
 			return
 		}
 		response = buildSummaryTreeAll(rows)
@@ -63,7 +84,7 @@ func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 		rows, err := queries.GetCmtsModemTree(r.Context())
 		if err != nil {
 			config.LogDebug("modem-tree: query error=%v", err)
-			http.Error(w, fmt.Sprintf("Failed to retrieve modem tree: %v", err), http.StatusInternalServerError)
+			httpjson.Failure(w, 500, "Failed to retrieve modem tree", err)
 			return
 		}
 		response = buildModemTreeResponse(rows, true)
@@ -72,7 +93,7 @@ func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 		rows, err := queries.GetMacDomainsByCMTS(r.Context(), cmtsHostname)
 		if err != nil {
 			config.LogDebug("modem-tree: cmts=%s summary query error=%v", cmtsHostname, err)
-			http.Error(w, fmt.Sprintf("Failed to retrieve domain summary for CMTS: %v", err), http.StatusInternalServerError)
+			httpjson.Failure(w, 500, "Failed to retrieve domain summary for CMTS", err)
 			return
 		}
 		response = buildSummaryTreeForCMTS(cmtsHostname, rows)
@@ -81,7 +102,7 @@ func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 		rows, err := queries.GetCmtsModemTreeByCMTS(r.Context(), cmtsHostname)
 		if err != nil {
 			config.LogDebug("modem-tree: cmts=%s query error=%v", cmtsHostname, err)
-			http.Error(w, fmt.Sprintf("Failed to retrieve modem tree for CMTS: %v", err), http.StatusInternalServerError)
+			httpjson.Failure(w, 500, "Failed to retrieve modem tree for CMTS", err)
 			return
 		}
 		response = buildModemTreeResponse(convertTreeRows(rows), true)
@@ -90,7 +111,7 @@ func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 		rows, err := queries.GetModemsByCMTSAndMdName(r.Context(), db.GetModemsByCMTSAndMdNameParams{CmtsHostname: cmtsHostname, Ifname: mdName})
 		if err != nil {
 			config.LogDebug("modem-tree: cmts=%s domain=%q query error=%v", cmtsHostname, mdName, err)
-			http.Error(w, fmt.Sprintf("Failed to retrieve modems for domain: %v", err), http.StatusInternalServerError)
+			httpjson.Failure(w, 500, "Failed to retrieve modems for domain", err)
 			return
 		}
 		// Build a minimal tree from the domain-filtered set
@@ -151,8 +172,17 @@ func CMTSModemTreeHandler(w http.ResponseWriter, r *http.Request) {
 	config.LogDebug("modem-tree: done cmts=%d domains=%d modems=%d in %s", totalCMTS, totalDomains, totalModems, time.Since(start))
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
+	for _, node := range response.CMTS {
+		for _, domain := range node.Domains {
+			for i, m := range domain.Modems {
+				if b, err := hex.DecodeString(m.Mac); err == nil && len(b) == 6 {
+					domain.Modems[i].Mac = strings.ToUpper(net.HardwareAddr(b).String())
+				}
+			}
+		}
+	}
+	if err := json.MarshalWrite(w, response); err != nil {
+		httpjson.Error(w, http.StatusInternalServerError, "Failed to encode response")
 	}
 }
 
@@ -232,21 +262,6 @@ func buildSummaryTreeForCMTS(hostname string, rows []db.GetMacDomainsByCMTSRow) 
 		return domains[i].Name < domains[j].Name
 	})
 	return CMTSModemTreeResponse{CMTS: []CMTSTreeNode{{Hostname: hostname, ModemCount: total, Domains: domains}}}
-}
-
-// parseBoolDefault parses common truthy values; falls back to def when empty
-func parseBoolDefault(v string, def bool) bool {
-	if v == "" {
-		return def
-	}
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "1", "t", "true", "y", "yes", "on":
-		return true
-	case "0", "f", "false", "n", "no", "off":
-		return false
-	default:
-		return def
-	}
 }
 
 type cmtsAggregate struct {
@@ -408,6 +423,6 @@ type CMTSDomainModem struct {
 	Mac    string `json:"mac"`
 	HWRev  string `json:"hw_rev,omitempty"`
 	Vendor string `json:"vendor,omitempty"`
-	SWRev  string `json:"docsDevSwCurrentVers,omitempty"`
+	SWRev  string `json:"docs_dev_sw_current_vers,omitempty"`
 	Model  string `json:"model,omitempty"`
 }

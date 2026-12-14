@@ -1,77 +1,59 @@
-// modemOfdmConstellation.js
-// Builds the constellation analysis view — status fetch plus per-channel scatter plots.
-
-// Fetch status then hydrate the constellation card grid for each channel.
-function fetchModemOfdmConstellation(modemId) {
-    const chartContainer = document.getElementById("OfdmConstellationChartContainer");
-    if (!chartContainer) return;
-
-    modemUi.loadStatus(modemId, { tableId: "OfdmConstellationStatusTable" })
-        .then(() => {
-            modemUi.showSpinner(chartContainer);
-            return api.getOfdmConst(modemId)
-                .then((data) => {
-                    chartContainer.innerHTML = "";
-                    renderOfdmConstellationCharts(data);
-                })
-                .catch((error) => {
-                    if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-                    console.error("Error fetching OFDM Constellation Data:", error);
-                    modemUi.renderError(chartContainer, 'Error fetching OFDM Constellation Data. Please try again.', error);
-                });
-        })
-        .catch((error) => {
-            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-            console.error('Error fetching modem status:', error);
-        });
+async function fetchModemOfdmConstellation(modemId) {
+    const container = document.getElementById('OfdmConstellationChartContainer');
+    const select = document.getElementById('modulationOffset');
+    if (!container || select.disabled) return;
+    const offset = Number(select.value);
+    const controls = [select, ...document.querySelectorAll('#modemForm input, #modemForm button[type=submit]')];
+    controls.forEach(el => { el.disabled = true; });
+    history.replaceState(null, '', `#/modem/${encodeURIComponent(modemId)}/ofdm-constellation`);
+    modemUi.showSpinner(container);
+    try {
+        await modemUi.loadStatus(modemId, { tableId: 'OfdmConstellationStatusTable' });
+        if (!container.isConnected) return;
+        const result = await api.getOfdmConst(modemId, offset);
+        if (!container.isConnected) return;
+        container.replaceChildren();
+        renderOfdmConstellationCharts(container, result);
+    } catch (error) {
+        if (!api.isAbort(error)) modemUi.renderError(container, 'Constellation capture failed.', error);
+    } finally {
+        controls.forEach(el => { el.disabled = false; });
+    }
 }
 
-// Render charts for all OFDM Constellation Data
-function renderOfdmConstellationCharts(data) {
-    const container = document.getElementById("OfdmConstellationChartContainer");
-    container.classList.add("row", "g-3"); // Add Bootstrap row styling for grid
-
-    if (!data.OfdmConstellationData || !Array.isArray(data.OfdmConstellationData)) {
-        console.error("Invalid data structure: OfdmConstellationData is not an array.");
-        container.innerHTML = "<p class='text-danger'>Invalid OFDM Constellation Data received.</p>";
+function renderOfdmConstellationCharts(container, result) {
+    if (!result.channels.length) {
+        container.textContent = result.unavailable || 'No eligible OFDM channel.';
         return;
     }
-
-    data.OfdmConstellationData.forEach((channelData, index) => {
-        const chartId = `OfdmConstChart${index}`;
-        const subcarrierFrequency = (channelData.subcarrier_zero_frequency_hz / 1e6).toFixed(2);
-
-        // Create a column for each chart
-        const col = document.createElement("div");
-        col.className = "col-md-4"; // Each chart takes 1/3 of the row width
-
-        col.innerHTML = `
-            <div class="card h-100">
-                <div class="card-header">
-                    <h6>Channel ID: ${channelData.ds_channel_id} | Frequency: ${subcarrierFrequency} MHz | Modulation: ${channelData.modulation_order}</h6>
-                </div>
-                <div class="card-body p-2">
-                    <canvas id="${chartId}" style="max-width: 100%; height: 200px;"></canvas>
-                </div>
-            </div>
-        `;
-        container.appendChild(col);
-
-        // Prepare the dataset for the constellation points
-        const points = channelData.constellation_points.map(point => ({
-            x: point.real,
-            y: point.imag
-        }));
-
-        // Render the chart
-        renderConstellationChart(chartId, points);
+    // DOCS-IF31-MIB DsOfdmModulationType, as reported in the capture file.
+    const names = [null, 'Other', 'Zero valued', 'QPSK', '16-QAM', '64-QAM', '128-QAM',
+        '256-QAM', '512-QAM', '1024-QAM', '2048-QAM', '4096-QAM', '8192-QAM', '16384-QAM'];
+    result.channels.forEach(({ ifindex, data, error }) => {
+        const card = document.createElement('section');
+        card.className = 'card col-md-4';
+        const title = document.createElement('h6');
+        title.className = 'card-header';
+        title.textContent = `Offset ${result.modulation_order_offset} · Interface ${ifindex}`;
+        card.append(title);
+        container.append(card);
+        if (error) {
+            const message = document.createElement('p');
+            message.className = 'text-danger p-2';
+            message.textContent = error;
+            card.append(message);
+            return;
+        }
+        const order = names[data.modulation_order] || `Unknown order (${data.modulation_order})`;
+        title.textContent += ` · Channel ${data.ds_channel_id} · ${order}`;
+        const canvas = document.createElement('canvas');
+        card.append(canvas);
+        renderConstellationChart(canvas, data.constellation_points.map(p => ({ x: p.real, y: p.imag })));
     });
 }
 
-// Render a single constellation chart
-function renderConstellationChart(chartId, points) {
-    const ctx = document.getElementById(chartId).getContext("2d");
-
+function renderConstellationChart(canvas, points) {
+    const ctx = canvas.getContext("2d");
     new Chart(ctx, {
         type: "scatter",
         data: {
@@ -117,7 +99,3 @@ function renderConstellationChart(chartId, points) {
         }]
     });
 }
-
-
-
-// Listener is attached from main.js after page load

@@ -7,15 +7,15 @@ This document explains the Go backend, the runtime lifecycle, and how the config
 1. `cmd/docsis-toolkit/main.go` parses the `-c` (config) and `-f` (frontend) flags and the exporter-toolkit flags `--web.listen-address`, `--web.read-timeout`, `--web.write-timeout`, `--web.config` and `--web.config-metrics-only` (see Observability below). `--licenses` prints the embedded license texts and exits.
 2. `config.LoadConfig` reads `config.yaml`, enabling optional debug logging.
 3. The SQLite database is initialised via `db.InitializeDB` and wrapped by `db.NewDBExt` for serialised writes.
-4. `collector.RunCollector()` launches in a goroutine. It runs the first collection pass immediately and then one every `cmts-discovery-interval`. The HTTP server does not wait for the first pass: `GET /api/status` reports `"state": "starting"` until it finishes or times out (90 s), then `"ready"`, and the web UI shows a banner in the meantime. A pass that times out keeps running in the background; the next scheduled pass is skipped until it ends, so passes never overlap.
+4. `collector.RunCollector()` launches in a goroutine. It runs the first collection pass immediately and then one every `cmts-discovery-interval`. The HTTP server does not wait for the first pass: `GET /api/v1/status` reports `"state": "starting"` until it finishes or times out (90 s), then `"ready"`, and the web UI shows a banner in the meantime. A pass that times out keeps running in the background; the next scheduled pass is skipped until it ends, so passes never overlap.
 5. If `docsis-toolkit.serve-frontend` is true, the static frontend under the provided path is served at `/`.
 6. When `docsis-toolkit.tftp-method` equals `internal`, the embedded TFTP server is started.
-7. Prometheus metrics are exposed at `/metrics` and API routers are mounted under `/api/modem/` and `/api/cmts/`.
+7. Prometheus metrics are exposed at `/metrics` and API routers are mounted under `/api/v1/modems/` and `/api/v1/cmts/`.
 8. The HTTP server listens on `http-port` (80 when unset or 0), or on `--web.listen-address` when given.
 
 ### End-to-end request flow
 
-1. A user issues `curl http://toolkit/api/modem/<id>/status`.
+1. A user issues `curl http://toolkit/api/v1/modems/<id>/status`.
 2. The modem router resolves `<id>` to an IP using the configured discovery method—`db` consults the local modem inventory, `dns` builds hostnames, while literal IPs are passed through untouched.
 3. The handler builds an SNMP client via `internal/snmp`, pulling credentials from the `default` config block.
 4. SNMP GETs retrieve modem state; extra context is pulled from SQLite through `internal/db`.
@@ -36,8 +36,7 @@ This same pattern applies to CMTS endpoints: routers resolve configuration, SNMP
 - `modem-fw-tftp-server` – reserved for firmware downloads. The current API only lists firmware recommendations.
 - `http-port` – HTTP listen port; 80 when unset or 0. `--web.listen-address` overrides it.
 - `serve-frontend` – when true, static assets are served from the frontend directory. Disable when another service is handling UI duties.
-- `bulk-spectrum-concurrency` – default `0` (unlimited). Server-wide cap on concurrent captures from `POST /api/modem/bulk/spectrum`.
-- `firmware-update-enabled` – default `false`. Shows the firmware update controls in the web UI and enables `POST /api/modem/{id}/updateFW` (not implemented yet; returns 501).
+- `bulk-spectrum-concurrency` – default `0` (unlimited). Server-wide cap on concurrent captures from `POST /api/v1/modems/bulk/captures/spectrum`.
 - `cmts-discovery-interval` – positive polling interval in seconds, default 60.
 - `cmts-discovery-cleanup-hours` – positive retention period for stale database entries in hours, default 10.
 - `cm-mac-discovery-method` – `db` resolves MACs from the locally collected modem table, `dns` resolves them using configured DNS names. Direct IP and hostname lookups remain available. A third value, `snmp`, only affects the location endpoint (it reads the MAC from the modem); everywhere else it behaves like `dns`.
@@ -57,7 +56,7 @@ Map of lowercase CMTS hostnames to complete per-device SNMP settings.
 
 ### `modem-firmware`
 
-Optional firmware catalogue: model identifiers, preferred `current` version, and upgrade paths, used by `GET /api/modem/{id}/avaliableFW`. See the README for the field list.
+Optional firmware catalogue: model identifiers, preferred `current` version, and upgrade paths, used by `GET /api/v1/modems/{id}/firmware`. See the README for the field list.
 
 ### `debug`
 
@@ -65,62 +64,64 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 
 ## API routers
 
-### Status (`internal/api/status.go`)
+### Status (`internal/api/v1/status.go`)
 
-- `GET /api/status` – always HTTP 200 with `{"state": "starting"|"ready", "started_at": …, "last_collection": … | null}`. `ready` means the first collection pass has ended, even if it failed; `last_collection` is the end of the most recent pass that completed within the timeout. Use `/metrics` for per-CMTS collection health.
+- `GET /api/v1/status` – always HTTP 200 with `{"state": "starting"|"ready", "started_at": …, "last_collection": … | null}`. `ready` means the first collection pass has ended, even if it failed; `last_collection` is the end of the most recent pass that completed within the timeout. Use `/metrics` for per-CMTS collection health.
 
 
-### Modem router (`internal/api/modemRouter.go`)
+### Version 1 contract
 
-- Path: `/api/modem/{modemID}/{function}`.
-- `modemID` may be an IP, hostname, or MAC address. MACs are resolved through the inventory (`db`) or turned into a hostname using `cm-mac-discovery-dns` (`dns`). A modem the CMTS reports as `0.0.0.0` is treated as offline.
-- Forward DNS resolution tries each configured nameserver in turn (2 s per lookup, up to 3 rounds); reverse lookups for the location endpoint try each nameserver once. IPv6 nameserver addresses are supported.
-- Query parameters are sanitised per handler (`parseAndSanitizeQueryParams`).
-- Errors return a plain-text message: 400 for invalid paths, parameters or bodies, 403 for cross-site browser requests, 404 for unknown functions, 500 for resolution and SNMP failures.
+Application paths start with `/api/v1`. There are no unversioned aliases. Clients should ignore additional response fields in v1.x. Incompatible changes require a new API version. Live responses use `Cache-Control: no-store`. Use GET for reads and POST for synchronous captures. A browser page change cannot undo an issued device command.
 
-#### GET `/api/modem/{id}/status`
-- Response: `ModemStatusResponse` from `internal/modem/modemStatusHandler.go`, combining SNMP fields (software filename, status values, DOCSIS capability, serial number, etc.) with last-known CMTS location and CM MAC read from the database.
-- Failure modes: SNMP connection or MIB lookup errors return HTTP 500; missing DB entries simply omit location fields.
+POST accepts one JSON object with `Content-Type: application/json` or an empty body for defaults. The limit is 1 MiB. Omit unspecified fields. Unknown or repeated keys, null input, trailing data and capture query parameters are rejected. Collection fields use arrays. Numeric zero is a reading unless a field documents a sentinel. Preserve missing measurements as gaps. Inventory MACs use uppercase colon notation. Bulk IDs echo the original input. Service timestamps use RFC 3339 and PNM file timestamps use Unix seconds with the `_unix_s` suffix.
 
-#### GET `/api/modem/{id}/location`
-- Response: `ModemLocatorResponse` (`modem_id`, `cm_mac`, `modem_location` with CMTS hostname, MAC domain and upstream interface names and indexes). The modem's MAC comes from the configured discovery method (`db`: inventory, `dns`: reverse lookup through `nameservers`, `snmp`: read from the modem itself); the CMTSs in the config are then queried live over SNMP.
+An application error looks like `{"code":"invalid_request","message":"modulation_order_offset must be 0–10"}`. Use the HTTP status and code for control flow.
 
-#### GET `/api/modem/{id}/avaliableFW`
-- Response: `ModemFwUpdateResponse`, listing the modem’s detected firmware and eligible upgrades filtered from `config.Config.ModemFirmware`.
-- Intended for UI decision making; does not trigger an upgrade.
+| HTTP | Meaning |
+| --- | --- |
+| 400, 413, 415 | Invalid input, oversized body, unsupported media type |
+| 403, 404, 405 | Cross-site browser request, unknown resource, wrong method (see Allow) |
+| 500, 502 | Server failure or failed resolution, discovery or device operation |
+| 503, 504 | Offline or busy device, timed-out file operation |
 
-#### GET `/api/modem/{id}/spectrum[?force_tftp=true&setup…]`
-- Optional query params to control capture setup (defaults in parentheses):
-  - `force_tftp` (false) – request a file-based capture through the configured `tftp-method` instead of reading the result over SNMP.
-  - `inactivity_timeout` (60) – seconds before capture auto-disables.
-  - `first_segment_center_frequency_hz` (112500000)
-  - `last_segment_center_frequency_hz` (1212500000)
-  - `segment_frequency_span_hz` (25000000)
-  - `num_bins_per_segment` (128)
-  - `window_function` (1)
-  - `number_of_averages` (4)
-- Response: `SpectrumResponse`, a list of spectrum analysis payloads with capture metadata and frequency/amplitude bins.
-- Validation (invalid values return 400):
-  - Numeric parameters must be positive integers; `window_function` may also be 0.
-  - `last_segment_center_frequency_hz` must be greater than or equal to `first_segment_center_frequency_hz`.
-  - Unspecified parameters use the defaults above; supplied values apply to this request only.
+Multi-channel and bulk operations report individual outcomes with HTTP 200, including when every attempted item failed. Inspect each error before using measurements. A failed discovery or setup that prevents the operation itself returns an HTTP error. A missing readiness object means readiness is unknown. An empty successful channel list explains normal unavailability in `unavailable`.
 
-#### POST `/api/modem/bulk/spectrum[?timeout=30&concurrency=N]`
-- Body: `{"modems": ["<mac|ip|hostname>", ...], "force_tftp": false, "setup": {…}}` with the same setup fields as the single spectrum endpoint.
-- Response: `{"results": [...], "errors": [{"modem_id", "reason", "error"}]}`. Every requested ID appears once, keyed by the ID the caller sent. `reason` is `offline` (CMTS reports 0.0.0.0), `unresolved`, `timeout` (no result within `timeout` seconds minus a 1 s margin) or `failed`. HTTP 206 when both lists are non-empty.
-- Limits: `concurrency` caps parallel captures for this request; `docsis-toolkit.bulk-spectrum-concurrency` caps them across all requests. Both default to unlimited.
+Keep the service on a trusted network. Operators can select arbitrary reachable IPs or hostnames. The browser origin check provides no authentication for scripts. Exporter-toolkit or an authenticating reverse proxy may return its own 401 challenge before routing. With `--web.config-metrics-only`, the application listener stays unauthenticated over HTTP. Restrict its reachability separately. Preserve the request method, body, origin headers and path through proxies and allow time for synchronous captures.
 
-#### GET `/api/modem/{id}/rfchannel`
-- Response: `RfChannelResponse`, aggregating downstream/upstream channel state including power, SNR, modulation, and lock status.
-- Uses SNMP GET/WALK operations; failures return 500.
+### Modem reads
 
-#### Upstream pre-equalization
+Under `/api/v1/modems/{id}`, use an IP, hostname or MAC. MAC lookup uses the inventory or configured DNS format. GET endpoints are `status`, `location`, `firmware`, `rf-channels` and `atdma-preeq`. Status includes inventory location when known. Location performs a live CMTS lookup. Firmware lists eligible catalogue entries only. RF rows use interface indices. CMTS measurements are optional and matched by nonzero center frequency. The receive delta is relative to the configured target.
 
-`/api/modem/{id}/atdmapreeq` reads enabled ATDMA taps over SNMP. `/api/modem/{id}/ofdmapreeq` starts a PNM upload for each enabled OFDMA channel. Both return `modem_id` and a list named `AtdmaPreEqData` or `OfdmaPreEqData`. The upstream `channel_id` is the CMTS-assigned ID, with 0 for unknown. It can differ from the SNMP interface index.
+### Spectrum
 
-An empty list with `unavailable` means the modem reported no eligible channel or no PNM support. A channel can carry an `error` alongside successful channels in a 200 response. Discovery failures return 502. A busy PNM session returns 503. OFDMA, constellation, MER and spectrum captures share one slot per resolved modem address within the server process. Bulk spectrum reports contention as `busy`.
+POST to `/api/v1/modems/{id}/captures/spectrum` with optional `force_tftp` (default false) and `setup`. SNMP returns segment measurements. The file path also supplies PNM metadata. Each `spectrum_analysis_data` entry contains `spectrum_data` points with `mhz` and `dbmv`.
 
-**Client migration** — Both channel types now expose `analysis` in place of ATDMA `pre_eq_measurements`, OFDMA `measurements` and the separate plot fields. Treat JSON `null` as unavailable, including individual samples. Keep gaps in plots.
+| Setup field | Default | Accepted values |
+| --- | ---: | --- |
+| inactivity_timeout_s | 60 | 0–86400, zero leaves the analyzer enabled until manually disabled |
+| first_segment_center_frequency_hz | 112500000 | Positive unsigned 32-bit |
+| last_segment_center_frequency_hz | 1212500000 | Unsigned 32-bit, at least the first center |
+| segment_frequency_span_hz | 25000000 | 1000000–900000000 |
+| num_bins_per_segment | 128 | 2–2048 |
+| window_function | 1 | 0–7 |
+| number_of_averages | 4 | 1–1000 |
+
+The modem can reject settings within these ranges. For bulk requests use the same options and a nonempty `modems` array.
+
+```bash
+curl --json '{"modems":["192.0.2.10","192.0.2.11"],"timeout_s":30,"concurrency":2}' \
+  http://toolkit/api/v1/modems/bulk/captures/spectrum
+```
+
+`timeout_s` applies to resolution, queueing and capture together (1–300 seconds, default 30). Keep HTTP timeouts longer. `concurrency` is the maximum number of workers per request (1–300, default 300). The server-wide bulk capture limit applies independently. Cancellation stops queued work. Started uploads may finish after the response. Each ID appears in `results` or `errors`. Results are unordered. Error reasons include `offline`, `unresolved`, `timeout`, `busy`, `duplicate` and `failed`. Only one worker captures each resolved address per request.
+
+### Upstream pre-equalization
+
+`/api/v1/modems/{id}/atdma-preeq` reads enabled ATDMA taps over SNMP. `/api/v1/modems/{id}/captures/ofdma-preeq` starts a PNM upload for each enabled OFDMA channel. Both return `modem_id` and a list named `atdma_pre_eq_data` or `ofdma_pre_eq_data`. The upstream `channel_id` is the CMTS-assigned ID, with 0 for unknown. It can differ from the SNMP interface index.
+
+An empty list with `unavailable` means there was no eligible channel or the readiness object was unavailable. A channel can carry an `error` alongside successful channels in a 200 response. Discovery failures return 502. A busy PNM session returns 503. OFDMA, constellation, MER and spectrum captures share one slot per resolved modem address within the server process. Bulk spectrum reports contention as `busy`.
+
+Both channel types expose `analysis`. Treat JSON `null` as unavailable, including individual samples. Keep gaps in plots.
 
 | Field under `analysis` | Interpretation |
 | --- | --- |
@@ -132,33 +133,31 @@ ATDMA adds `tap_metrics` including PPESR and PPTSR, both pre-main over post-main
 
 OFDMA includes raw phase and, when alignment succeeds, processed phase and I/Q. Excluded zero coefficients have no phase. They can create apparent echoes and reduce MTR even for a flat response. An effectively zero aligned mean leaves no main phase reference, so aligned I/Q and the impulse are unavailable. OFDMA transform residue at or below 10⁻¹⁰ of the mean coefficient magnitude is treated as numerical zero. A zero denominator makes the dB ratio unavailable. The Tx overlay assumes a positive reading at most 80 dBmV per 1.6 MHz as a plausibility check. Only compare `cm_reported` metrics when `meas_status` is `sampleReady`.
 
-#### Downstream OFDM captures
+### Downstream OFDM captures
 
-- `/api/modem/{id}/ofdmconst` returns constellation points by channel.
-- `/api/modem/{id}/ofdmdsmer` returns MER per subcarrier.
-- For TFTP exports, configure a `tftp-server` reachable from the modem and the matching retrieval method (`internal`, `local`, or `http`).
+POST to `/api/v1/modems/{id}/captures/ofdm-constellation` or `/api/v1/modems/{id}/captures/ofdm-rxmer`. Configure a reachable TFTP destination first. Each entry in `channels` identifies an `ifindex` and contains measured `data` or an `error` with null data. RxMER points report `index`, `mhz` and `mer_db`.
 
-#### POST `/api/modem/{id}/updateFW`
-- Gated by `docsis-toolkit.firmware-update-enabled` (default `false`). When disabled, the route returns 404 and the web UI does not render the update controls.
-- The update backend is not implemented yet: with the toggle enabled the route returns 501.
+For constellation, `{"modulation_order_offset":0}` selects the lowest order in use per channel. Valid offsets are 0–10. The modem may reject an unavailable order. Use the actual `modulation_order` from the file (DsOfdmModulationType), not the requested offset, to label the chart. The request asks for 8192 samples, and the reported count must match the payload.
 
-### CMTS router (`internal/api/cmtsRouter.go`)
+Trigger writes are attempted once. After a lost trigger reply or failed transfer the toolkit can stop constellation, RxMER and spectrum file measurements only when the device still reports an active measurement with the same unique filename. Upstream pre-EQ has no documented stop operation. Independent management tools do not share the toolkit's lock.
 
-- Base path: `/api/cmts/`.
+### CMTS router (`internal/api/v1/cmtsRouter.go`)
+
+- Base path: `/api/v1/cmts/`.
 - Fetches CMTS-specific configuration via `config.GetCMTSConfig` for hostname-scoped requests.
 
 Endpoints:
-- `GET /api/cmts/cmtslist` – list CMTS hostnames from config.
-- `GET /api/cmts/modem-tree` – hierarchical view of modems grouped by CMTS and mac-domain.
+- `GET /api/v1/cmts` – list CMTS hostnames from config.
+- `GET /api/v1/cmts/modem-tree` – hierarchical view of modems grouped by CMTS and mac-domain.
   - Optional query params to narrow scope:
     - `cmts`: hostname (e.g. `cmts1.example.com`)
     - `domain`: MAC domain interface name (`ifName`) for the CMTS (for example `Md1:0/0.0`)
   - Examples:
-    - Full tree (all CMTS): `GET /api/cmts/modem-tree`
-    - Specific CMTS: `GET /api/cmts/modem-tree?cmts=cmts1.example.com`
-    - Specific domain: `GET /api/cmts/modem-tree?cmts=cmts1.example.com&domain=Md1:0/0.0`
-- `GET /api/cmts/{hostname}/status` – `CMTSStatusResponse` with uptime and modem registration counts.
-- `GET /api/cmts/{hostname}/macdomainlist` – mac-domain interfaces on a CMTS with modem counts.
+    - Inventory summary for all CMTSs: `GET /api/v1/cmts/modem-tree`. Add `?modems=true` for modem rows.
+    - Specific CMTS: `GET /api/v1/cmts/modem-tree?cmts=cmts1.example.com`
+    - Specific domain: `GET /api/v1/cmts/modem-tree?cmts=cmts1.example.com&domain=Md1:0/0.0`
+- `GET /api/v1/cmts/{hostname}/status` – `CMTSStatusResponse` with uptime and modem registration counts.
+- `GET /api/v1/cmts/{hostname}/mac-domains` – mac-domain interfaces on a CMTS with modem counts.
 
 ## Using the API
 
@@ -166,16 +165,16 @@ All endpoints speak JSON and require no authentication by default. Typical workf
 
 - Inspect modem health:
   ```bash
-  curl http://toolkit/api/modem/AA:BB:CC:DD:EE:FF/status | jq
+  curl http://toolkit/api/v1/modems/AA:BB:CC:DD:EE:FF/status | jq
   ```
 - Trigger a spectrum capture and force the toolkit to request data via TFTP:
   ```bash
-  curl "http://toolkit/api/modem/aa:bb:cc:dd:ee:ff/spectrum?force_tftp=true" \
+  curl --json '{"force_tftp":true}' http://toolkit/api/v1/modems/aa:bb:cc:dd:ee:ff/captures/spectrum \
     -H 'Accept-Encoding: gzip' | gunzip | jq '.spectrum_analysis_data[0].spectrum_data[0:5]'
   ```
 - Review CMTS registration counts before maintenance:
   ```bash
-  curl http://toolkit/api/cmts/cmts01/status | jq '.modem_count.operational'
+  curl http://toolkit/api/v1/cmts/cmts01/status | jq '.modem_count.operational'
   ```
 
 The API is stateless; persist any long-lived results on your side or consult the SQLite database that collectors populate. Response structs are defined in `internal/modem` and `internal/cmts`.
@@ -214,9 +213,9 @@ The HTTP server itself is fronted by Prometheus exporter-toolkit. By default it 
 - `dt_cmtscollector_db_errors_total` (counter, `operation`) – database write failures during collection.
 
 ### API layer (`dt_api_*`)
-- `dt_api_requests_total` (counter, `route`, `method`, `status`) – request volume and response codes for `/api/modem` and `/api/cmts`.
+- `dt_api_requests_total` (counter, `route`, `method`, `status`) – request volume and response codes for `/api/v1/modems` and `/api/v1/cmts`.
 - `dt_api_request_duration_seconds` (histogram, `route`, `method`, `status`) – request latency.
-- `dt_api_response_size_bytes` (histogram, `route`, `method`, `status`) – compressed response payload size.
+- `dt_api_response_size_bytes` (histogram, `route`, `method`, `status`) – response payload size before compression.
 - `dt_api_requests_in_flight` (gauge, `route`, `method`) – live requests per route.
 - `dt_api_dns_resolution_duration_seconds` (histogram, `nameserver`, `result`) – modem DNS lookup timings.
 - `dt_api_dns_resolution_errors_total` (counter, `nameserver`) – DNS failures after retry exhaustion.

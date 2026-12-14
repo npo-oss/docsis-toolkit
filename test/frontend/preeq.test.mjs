@@ -17,7 +17,7 @@ test('zero is a measurement, a missing value breaks the line', () => {
 test('failed channels keep their identity without inventing power', () => {
     const good = { analysis: { channel_id: 23, center_mhz: 35, tx_dbmv_per_1p6mhz: 40, impulse: { main_index: 0, mag_db: [-6, 0] } } };
     const failed = { analysis: { channel_id: 21, center_mhz: 29 }, error: 'disabled' };
-    const [first, second] = preeq.summaryRows({ AtdmaPreEqData: [good, failed] });
+    const [first, second] = preeq.summaryRows({ atdma_pre_eq_data: [good, failed] });
     assert.equal(first.name, 'us0');
     assert.equal(first.error, 'disabled');
     assert.equal(first.tx, null);
@@ -49,7 +49,7 @@ test('circular impulse wraps before zero and broad echoes group at the strongest
 
 test('resubmitting reuses an in-flight OFDMA capture, a later refresh starts a new one', async t => {
     await import('../../frontend/js/core/api.js');
-    const requests = t.mock.method(globalThis, 'fetch', async () => Response.json({ OfdmaPreEqData: [] }));
+    const requests = t.mock.method(globalThis, 'fetch', async () => Response.json({ ofdma_pre_eq_data: [] }));
     const first = api.getOfdmaPreEq('modem');
     api.bumpScope();
     await Promise.all([first, api.getOfdmaPreEq('modem')]);
@@ -74,7 +74,7 @@ test('a changed hash delegates fetching to navigation, submitting the same ID fe
 
 test('OFDMA warns about mask-induced echoes even with a valid impulse', () => {
     const ch = { phase_raw_rad: [0, null, 0], analysis: { impulse: { mag_db: [0, -6, -6] } } };
-    const [row] = preeq.summaryRows(null, { OfdmaPreEqData: [ch] });
+    const [row] = preeq.summaryRows(null, { ofdma_pre_eq_data: [ch] });
     assert.match(row.warning, /Excluded tones/);
     assert.doesNotMatch(row.warning, /unavailable/);
 });

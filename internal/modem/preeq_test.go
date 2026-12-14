@@ -159,7 +159,7 @@ func TestCaptureBusy(t *testing.T) {
 		t.Fatal("first capture blocked")
 	}
 	defer release()
-	for _, handler := range []func(http.ResponseWriter, *http.Request, string){ModemOfdmaPreEqHandler, ModemOfdmConstHandler, ModemOfdmMerHandler} {
+	for _, handler := range []func(http.ResponseWriter, *http.Request, string){ModemOfdmaPreEqHandler, func(w http.ResponseWriter, r *http.Request, id string) { ModemOfdmConstHandler(w, r, id, 0) }, ModemOfdmMerHandler} {
 		w := httptest.NewRecorder()
 		handler(w, httptest.NewRequest("GET", "/", nil), "::ffff:192.0.2.1")
 		if w.Code != 503 {
@@ -183,7 +183,7 @@ func TestBusyAfterChannelFailure(t *testing.T) {
 		}
 		return req
 	})
-	d := captureOfdmaChannel(client, "192.0.2.1", 80, nil, true, logging.Logger())
+	d := captureOfdmaChannel(client, 80, nil, true, logging.Logger())
 	if d.Error == "" || d.Analysis.TxPer1p6 != 64 {
 		t.Fatal(d)
 	}

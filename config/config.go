@@ -2,13 +2,13 @@ package config
 
 import (
 	"fmt"
+	"gopkg.in/yaml.v2"
 	"log/slog"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/npo-oss/docsis-toolkit/internal/logging"
-	"gopkg.in/yaml.v2"
 )
 
 type DefaultServerConfig struct {
@@ -18,9 +18,6 @@ type DefaultServerConfig struct {
 	ModemFWTFTPServer string   `yaml:"modem-fw-tftp-server"`
 	HTTPPort          int      `yaml:"http-port"`
 	ServeFrontend     bool     `yaml:"serve-frontend"`
-	// FirmwareUpdateEnabled shows the firmware update controls in the web UI and
-	// accepts update requests. Disabled by default; the update backend is not implemented yet.
-	FirmwareUpdateEnabled bool `yaml:"firmware-update-enabled"`
 	// BulkSpectrumConcurrency caps concurrent bulk spectrum captures server-wide; 0 means unlimited.
 	BulkSpectrumConcurrency int    `yaml:"bulk-spectrum-concurrency"`
 	CMTSDiscoveryInterval   int    `yaml:"cmts-discovery-interval"`
@@ -59,11 +56,11 @@ type ModemFirmware struct {
 }
 
 type FirmwareEntry struct {
-	Version     string `yaml:"version"`
-	Filename    string `yaml:"filename"`
-	UpgradePath string `yaml:"upgrade-path"` // either "current" or a specific firmware version
-	Available   bool   `yaml:"avaliable"`    // note: "avaliable" as in your YAML
-	Comment     string `yaml:"comment"`
+	Version     string `yaml:"version" json:"version"`
+	Filename    string `yaml:"filename" json:"filename"`
+	UpgradePath string `yaml:"upgrade-path" json:"upgrade_path"` // either "current" or a specific firmware version
+	Available   bool   `yaml:"avaliable" json:"available"`       // note: "avaliable" as in your YAML
+	Comment     string `yaml:"comment" json:"comment"`
 }
 
 var Config SNMPConfig

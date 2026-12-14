@@ -9,8 +9,17 @@ function fetchModemOfdmMer(modemId) {
         .then(() => {
             return api.getOfdmMer(modemId)
                 .then((ofdmMerData) => {
+                    const rows = ofdmMerData.channels;
+                    const errors = rows.filter(r => r.error).map(r => `Interface ${r.ifindex}: ${r.error}`);
+                    if (ofdmMerData.unavailable) errors.push(ofdmMerData.unavailable);
+                    const channels = rows.filter(r => r.data).map(r => r.data);
+                    if (!channels.length) {
+                        modemUi.renderError(chartContainerId, errors.join(' · '));
+                        return;
+                    }
                     modemUi.ensureCanvas(chartContainerId, 'ofdmMerChart');
-                    createOfdmMerChart('ofdmMerChart', ofdmMerData.OfdmMerData);
+                    createOfdmMerChart('ofdmMerChart', channels);
+                    if (errors.length) document.getElementById(chartContainerId).prepend(errors.join(' · '));
                 })
                 .catch((error) => {
                     if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
@@ -37,8 +46,8 @@ function createOfdmMerChart(chartId, ofdmMerData) {
     ]);
 
     const datasets = (ofdmMerData || []).map((channel) => window.charts.lineDataset({
-        label: `Channel ${channel.channel_id} (${channel.subcarrier_zero_frequency_MHz} MHz)`,
-        points: window.charts.mapPoints(channel.ofdm_rxmer_points || [], { x: 'f', y: 'm' }),
+        label: `Channel ${channel.channel_id} (${channel.subcarrier_zero_frequency_mhz} MHz)`,
+        points: window.charts.mapPoints(channel.ofdm_rxmer_points || [], { x: 'mhz', y: 'mer_db' }),
         borderColor: "rgba(75, 192, 192, 1)",
         backgroundColor: gradient || "rgba(75, 192, 192, 0.1)",
         fill: "start",

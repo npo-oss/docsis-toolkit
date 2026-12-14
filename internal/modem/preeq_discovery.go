@@ -22,16 +22,16 @@ type discovery struct {
 // pnmStatusNames are the values of docsPnmCmCtlStatus (its own INTEGER enumeration in DOCS-PNM-MIB).
 var pnmStatusNames = map[int]string{1: "other", 2: "ready", 3: "testInProgress", 4: "tempReject"}
 
-// pnmReady reads docsPnmCmCtlStatus: ok, or the discovery answer (no PNM support, not ready, failure).
+// pnmReady reads docsPnmCmCtlStatus: ok, or the discovery answer (status unavailable, not ready, failure).
 func pnmReady(c *gosnmp.GoSNMP) (discovery, bool) {
 	resp, err := snmp.SNMPGet(c, mib.DocsPnmCmCtlStatus)
 	if err != nil {
-		return discovery{code: http.StatusBadGateway, reason: fmt.Sprintf("PNM status not readable: %v", err)}, false
+		return discovery{code: http.StatusBadGateway, reason: "PNM status not readable"}, false
 	}
 	v := resp.Variables[0]
 	switch v.Type {
 	case gosnmp.NoSuchObject, gosnmp.NoSuchInstance:
-		return discovery{code: http.StatusOK, reason: "PNM status not available (docsPnmCmCtlStatus missing, typically a DOCSIS 3.0 modem)"}, false
+		return discovery{code: http.StatusOK, reason: "PNM readiness unknown (docsPnmCmCtlStatus missing)"}, false
 	}
 	n, ok := v.Value.(int)
 	if !ok {
@@ -52,14 +52,14 @@ func pnmReady(c *gosnmp.GoSNMP) (discovery, bool) {
 func discoverChannels(c *gosnmp.GoSNMP, column string, wanted int, kind string) discovery {
 	rows, err := snmp.SNMPWalkChecked(c, column)
 	if err != nil {
-		return discovery{code: http.StatusBadGateway, reason: fmt.Sprintf("%s channel list not readable: %v", kind, err)}
+		return discovery{code: http.StatusBadGateway, reason: kind + " channel list not readable"}
 	}
 	d := discovery{code: http.StatusOK}
 	for _, pdu := range rows {
 		suffix := strings.TrimPrefix(pdu.Name, ".")
 		idx, err := strconv.ParseInt(strings.TrimPrefix(suffix, strings.TrimPrefix(column, ".")+"."), 10, 32)
 		v, ok := pdu.Value.(int)
-		if err != nil || idx <= 0 || !ok || (column == mib.DocsIf31CmUsOfdmaChanPreEqEnabled && v != 1 && v != 2) {
+		if err != nil || idx <= 0 || !ok || (column != mib.DocsIfUpChannelType && v != 1 && v != 2) {
 			return discovery{code: http.StatusBadGateway, reason: fmt.Sprintf("invalid %s channel row %s", kind, pdu.Name)}
 		}
 		if v == wanted {

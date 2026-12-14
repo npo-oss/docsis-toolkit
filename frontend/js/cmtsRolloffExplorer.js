@@ -186,7 +186,7 @@
     const points = [];
     analyses.forEach((a) => {
       if (Array.isArray(a.spectrum_data)) {
-        a.spectrum_data.forEach((p) => { if (p && typeof p.f === 'number' && typeof p.a === 'number') points.push({ x: p.f, y: p.a }); });
+        a.spectrum_data.forEach((p) => { if (p && typeof p.mhz === 'number' && typeof p.dbmv === 'number') points.push({ x: p.mhz, y: p.dbmv }); });
       }
     });
     const color = hsl(index, 1);
@@ -543,7 +543,7 @@
       const analyses = Array.isArray(resp?.spectrum_analysis_data) ? resp.spectrum_analysis_data : [];
       const pts = [];
       analyses.forEach((a) => {
-        if (Array.isArray(a.spectrum_data)) a.spectrum_data.forEach((p) => { if (p && typeof p.f === 'number' && typeof p.a === 'number') pts.push({ f: p.f, a: p.a }); });
+        if (Array.isArray(a.spectrum_data)) a.spectrum_data.forEach((p) => { if (p && typeof p.mhz === 'number' && typeof p.dbmv === 'number') pts.push({ f: p.mhz, a: p.dbmv }); });
       });
       if (pts.length) modemSeries.push({ id, pts });
     });
@@ -750,9 +750,9 @@
       analyses.forEach((a) => {
         if (!Array.isArray(a.spectrum_data)) return;
         a.spectrum_data.forEach((p) => {
-          if (!p || typeof p.f !== 'number' || typeof p.a !== 'number') return;
-          const idx = Math.floor((p.f - centers[0]) / binWidthMHz);
-          if (idx >= 0 && idx < binCount) { sums[idx] += p.a; counts[idx]++; }
+          if (!p || typeof p.mhz !== 'number' || typeof p.dbmv !== 'number') return;
+          const idx = Math.floor((p.mhz - centers[0]) / binWidthMHz);
+          if (idx >= 0 && idx < binCount) { sums[idx] += p.dbmv; counts[idx]++; }
         });
       });
       const avg = new Array(binCount);
@@ -845,9 +845,9 @@
         analyses.forEach((a) => {
           if (!Array.isArray(a.spectrum_data)) return;
           a.spectrum_data.forEach((p) => {
-            if (!p || typeof p.f !== 'number' || typeof p.a !== 'number') return;
-            const bi = Math.floor((p.f - centers[0]) / binWidthMHz);
-            if (bi >= 0 && bi < binCount) { sums[bi] += p.a; counts[bi]++; }
+            if (!p || typeof p.mhz !== 'number' || typeof p.dbmv !== 'number') return;
+            const bi = Math.floor((p.mhz - centers[0]) / binWidthMHz);
+            if (bi >= 0 && bi < binCount) { sums[bi] += p.dbmv; counts[bi]++; }
           });
         });
         const avg = new Array(binCount); for (let i = 0; i < binCount; i++) avg[i] = counts[i] ? (sums[i] / counts[i]) : NaN;
@@ -920,9 +920,9 @@
           analyses.forEach((a) => {
             if (!Array.isArray(a.spectrum_data)) return;
             a.spectrum_data.forEach((p) => {
-              if (!p || typeof p.f !== 'number' || typeof p.a !== 'number') return;
-              const idxb = Math.floor((p.f - centers[0]) / binWidthMHz);
-              if (idxb >= 0 && idxb < binCount) { sums[idxb] += p.a; counts[idxb]++; }
+              if (!p || typeof p.mhz !== 'number' || typeof p.dbmv !== 'number') return;
+              const idxb = Math.floor((p.mhz - centers[0]) / binWidthMHz);
+              if (idxb >= 0 && idxb < binCount) { sums[idxb] += p.dbmv; counts[idxb]++; }
             });
           });
           const avg = new Array(binCount);
@@ -949,7 +949,7 @@
         } else {
           // Original raw (unsmoothed)
           const pts = [];
-          analyses.forEach((a) => { if (Array.isArray(a.spectrum_data)) a.spectrum_data.forEach((p) => { if (p && typeof p.f === 'number' && typeof p.a === 'number') pts.push({ x: p.f, y: p.a }); }); });
+          analyses.forEach((a) => { if (Array.isArray(a.spectrum_data)) a.spectrum_data.forEach((p) => { if (p && typeof p.mhz === 'number' && typeof p.dbmv === 'number') pts.push({ x: p.mhz, y: p.dbmv }); }); });
           if (pts.length) {
             finalDatasets.push(window.charts.lineDataset({
               label: entry.id,
@@ -1138,7 +1138,7 @@
 
       // Use bulk spectrum IDs endpoint to bypass browser connection limits
       const s = {
-        inactivity_timeout: Number(setup.inactivity_timeout || 60),
+        inactivity_timeout_s: Number(setup.inactivity_timeout || 60),
         first_segment_center_frequency_hz: Number(setup.first_segment_center_frequency_hz || 500000000),
         last_segment_center_frequency_hz: Number(setup.last_segment_center_frequency_hz || 1100000000),
         segment_frequency_span_hz: Number(setup.segment_frequency_span_hz || 25000000),
@@ -1147,54 +1147,14 @@
         number_of_averages: Number(setup.number_of_averages || 4),
       };
       const forceTFTP = setup.force_tftp === 'true';
-      // Batch IDs into chunks to avoid single huge request payloads
-      const batchSize = 50;
-      const idBatches = [];
-      for (let i = 0; i < ids.length; i += batchSize) {
-        idBatches.push(ids.slice(i, i + batchSize));
-      }
-      // Run up to 60 batches in parallel; each batch has its own timeout
-      const workerLimit = Math.min(60, idBatches.length);
-      const batchResponses = new Array(idBatches.length);
-      let nextIndex = 0;
-      async function batchWorker() {
-        while (true) {
-          const idx = nextIndex++;
-          if (idx >= idBatches.length) break;
-          try {
-            batchResponses[idx] = await window.api.bulkSpectrum(idBatches[idx], s, { timeoutSec: 30, forceTFTP });
-          } catch (e) {
-            batchResponses[idx] = null;
-          }
-        }
-      }
-      await Promise.all(Array.from({ length: workerLimit }, () => batchWorker()));
-      const fulfilled = [];
-      const items = batchResponses.flatMap((res) => {
-        if (!res) return [];
-        if (Array.isArray(res)) return res;
-        if (Array.isArray(res.results)) return res.results;
-        return [];
-      });
-      items.forEach((item) => {
-        if (item && !item.error && item.modem_id && Array.isArray(item.spectrum_analysis_data)) {
-          fulfilled.push({ id: item.modem_id, resp: item });
-        }
-      });
-      // Summary: every requested modem is either captured or listed in errors with a reason.
+      // Allow the same 30 seconds per wave as six concurrent 50-modem HTTP requests.
+      const timeoutSec = Math.min(240, 30 * Math.ceil(ids.length / 300));
+      const { results, errors } = await window.api.bulkSpectrum(ids, s, { timeoutSec, forceTFTP });
+      const fulfilled = results.map(resp => ({ id: resp.modem_id, resp }));
       const reasons = {};
-      batchResponses.forEach((res, idx) => {
-        if (!res) { // whole batch failed (network/HTTP error)
-          reasons.failed = (reasons.failed || 0) + idBatches[idx].length;
-          return;
-        }
-        (Array.isArray(res.errors) ? res.errors : []).forEach((e) => {
-          const r = e && e.reason ? e.reason : 'failed';
-          reasons[r] = (reasons[r] || 0) + 1;
-        });
-      });
+      for (const { reason } of errors) reasons[reason] = (reasons[reason] || 0) + 1;
       const summary = [`${fulfilled.length} of ${ids.length} modems captured`];
-      ['offline', 'unresolved', 'timeout', 'failed'].forEach((r) => {
+      ['offline', 'unresolved', 'busy', 'duplicate', 'timeout', 'failed'].forEach((r) => {
         if (reasons[r]) summary.push(`${reasons[r]} ${r === 'timeout' ? 'timed out' : r}`);
       });
       setSummary(summary.join(' · '));
@@ -1210,6 +1170,7 @@
       state.fulfilled = fulfilled;
       renderFromState();
     } catch (err) {
+      if (window.api.isAbort(err)) return;
       console.error('rolloff fetch failed', err);
       $("rolloffChartContainer").innerHTML = '<div class="text-danger">Failed to fetch data.</div>';
     }

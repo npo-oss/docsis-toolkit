@@ -12,6 +12,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/maddyblue/go-dsp/fft"
 	"github.com/npo-oss/docsis-toolkit/config"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/snmp"
@@ -19,7 +20,7 @@ import (
 
 type AtdmaChannelData struct {
 	ChannelID  int           `json:"channel_id"`
-	TxPower    finiteFloat   `json:"tx_power_dBmV"`
+	TxPower    finiteFloat   `json:"tx_power_dbmv"`
 	Error      string        `json:"error,omitempty"`
 	Analysis   PreEqAnalysis `json:"analysis"`
 	TapMetrics *TapMetrics   `json:"tap_metrics"`
@@ -41,7 +42,7 @@ type TapMetrics struct {
 // ModemAtdmaPreEqResponse represents the complete response structure for ATDMA pre-equalization data
 type ModemAtdmaPreEqResponse struct {
 	ModemID                   string             `json:"modem_id"`              // Modem ID
-	AtdmaPreEqMeasurementData []AtdmaChannelData `json:"AtdmaPreEqData"`        // List of ATDMA channel data
+	AtdmaPreEqMeasurementData []AtdmaChannelData `json:"atdma_pre_eq_data"`     // List of ATDMA channel data
 	Unavailable               string             `json:"unavailable,omitempty"` // why the list is empty (no ATDMA upstream channel)
 }
 
@@ -50,7 +51,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
 	if err != nil {
 		logger.Error("failed to connect to SNMP", slog.Any("err", err))
-		http.Error(w, fmt.Sprintf("Failed to connect to SNMP: %v", err), http.StatusBadGateway)
+		httpjson.Failure(w, 502, "Failed to connect to SNMP", err)
 		return
 	}
 	defer snmpClient.Conn.Close()
@@ -60,7 +61,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 	d := discoverChannels(snmpClient, mib.DocsIfUpChannelType, 2, "ATDMA")
 	if d.code != http.StatusOK {
 		logger.Error("atdma discovery failed", slog.String("reason", d.reason))
-		http.Error(w, d.reason, d.code)
+		httpjson.Error(w, d.code, d.reason)
 		return
 	}
 	channels := d.ifIndexes
@@ -96,7 +97,7 @@ func ModemAtdmaPreEqHandler(w http.ResponseWriter, r *http.Request, modemID stri
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		logger.Error("failed to encode atdma pre-eq response", slog.Any("err", err))
-		http.Error(w, fmt.Sprintf("Failed to send response: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 500, "Failed to send response", err)
 	}
 }
 

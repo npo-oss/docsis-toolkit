@@ -98,7 +98,7 @@ func main() {
 	modem.SetBulkConcurrency(config.Config.DocsisToolkit.BulkSpectrumConcurrency)
 
 	// Collect in the background (first pass runs immediately) so the HTTP server starts
-	// without waiting for it. /api/status reports "starting" until the first pass ends.
+	// without waiting for it. /api/v1/status reports "starting" until the first pass ends.
 	go collector.RunCollector()
 
 	// Prepare HTTP mux
@@ -143,8 +143,7 @@ func main() {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			data := struct{ FirmwareUpdate bool }{FirmwareUpdate: config.Config.DocsisToolkit.FirmwareUpdateEnabled}
-			if err := tpl.Execute(w, data); err != nil {
+			if err := tpl.Execute(w, nil); err != nil {
 				http.Error(w, "template error", http.StatusInternalServerError)
 			}
 		})
@@ -184,10 +183,7 @@ func main() {
 	} else {
 		mux.Handle("/metrics", promhttp.Handler())
 	}
-	// Handle API requests with metrics instrumentation (method-specific to avoid mux conflicts)
-	mux.Handle("GET /api/status", api.InstrumentHandler("status", http.HandlerFunc(api.StatusHandler)))
-	mux.Handle("/api/modem/", api.InstrumentHandler("modem", api.SameOriginOnly(gzipMiddleware(http.HandlerFunc(api.ModemRouter)))))
-	mux.Handle("/api/cmts/", api.InstrumentHandler("cmts", api.SameOriginOnly(gzipMiddleware(http.StripPrefix("/api/cmts", api.CMTSRouter())))))
+	mux.Handle("/api/", gzipMiddleware(api.Router()))
 	if !config.Config.DocsisToolkit.ServeFrontend {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)

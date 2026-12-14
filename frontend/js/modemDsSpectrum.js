@@ -41,7 +41,7 @@ function createSpectrumChart(data) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const points = (data.spectrum_data || []).map(point => ({ x: point.f, y: point.a }));
+    const points = (data.spectrum_data || []).map(point => ({ x: point.mhz, y: point.dbmv }));
     const gradient = window.charts.createVerticalGradient(ctx, [
         { offset: 0, color: 'rgba(75, 192, 192, 0.01)' },
         { offset: 0.5, color: 'rgba(75, 192, 192, 0.1)' },

@@ -1,4 +1,4 @@
-// Lightweight API helper centralized for POST JSON endpoints
+// Lightweight API helper centralized for JSON endpoints
 // Exposes window.api with small, focused methods
 
 
@@ -36,7 +36,7 @@
   };
 
   async function request(url, options = {}) {
-    const { method = 'POST', headers = {}, body, ...rest } = options;
+    const { method = 'GET', headers = {}, body, ...rest } = options;
     const fetchOptions = {
       method,
       headers: { 'Accept': 'application/json', ...headers },
@@ -49,8 +49,11 @@
     }
     const res = await fetch(url, fetchOptions);
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status}${text ? `: ${text}` : ''}`);
+      const issue = await res.json().catch(() => null);
+      const error = new Error(issue?.message || `HTTP ${res.status}`);
+      error.status = res.status;
+      error.code = issue?.code;
+      throw error;
     }
     // Some endpoints might return empty
     const ct = res.headers.get('content-type') || '';
@@ -58,71 +61,43 @@
     return res.json();
   }
 
-  // Modem endpoints
-  api.getStatus = (id) => request(`/api/modem/${encodeURIComponent(id)}/status`);
-  api.getSpectrum = (id) => request(`/api/modem/${encodeURIComponent(id)}/spectrum`);
-  api.getSpectrumWithParams = (id, paramsObj = {}) => {
-    const params = new URLSearchParams();
-    Object.entries(paramsObj || {}).forEach(([k, v]) => {
-      if (v === undefined || v === null || v === '') return;
-      params.set(k, String(v));
+  const modem = (id, path) => `/api/v1/modems/${encodeURIComponent(id)}/${path}`;
+  function capture(id, kind, options = {}, signal) {
+    return request(modem(id, 'captures/' + kind), {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options),
     });
-    const qs = params.toString();
-    const url = qs ? `/api/modem/${encodeURIComponent(id)}/spectrum?${qs}` : `/api/modem/${encodeURIComponent(id)}/spectrum`;
-    return request(url, { method: 'GET' });
-  };
+  }
+
+  api.getStatus = id => request(modem(id, 'status'));
+  api.getSpectrum = (id, options) => capture(id, 'spectrum', options);
+  api.getAtdmaPreEq = id => request(modem(id, 'atdma-preeq'));
+  api.getOfdmConst = (id, offset) => capture(id, 'ofdm-constellation', { modulation_order_offset: offset });
+  api.getOfdmMer = id => capture(id, 'ofdm-rxmer');
+  api.getRfChannel = id => request(modem(id, 'rf-channels'));
+  api.getAvailableFW = id => request(modem(id, 'firmware'));
+
   // A page change cannot cancel an upload on the modem. Reuse its request
   // on resubmit and release it as soon as the capture settles.
   const captures = new Map();
   api.getOfdmaPreEq = (id) => {
     if (!captures.has(id)) {
       const signal = new AbortController().signal;
-      captures.set(id, request(`/api/modem/${encodeURIComponent(id)}/ofdmapreeq`, { signal })
+      captures.set(id, capture(id, 'ofdma-preeq', {}, signal)
         .finally(() => captures.delete(id)));
     }
     return captures.get(id);
   };
-  api.getAtdmaPreEq = (id) => request(`/api/modem/${encodeURIComponent(id)}/atdmapreeq`);
-  api.getOfdmConst = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmconst`);
-  api.getOfdmMer = (id) => request(`/api/modem/${encodeURIComponent(id)}/ofdmdsmer`);
-  api.getRfChannel = (id) => request(`/api/modem/${encodeURIComponent(id)}/rfchannel`);
-  api.getAvailableFW = (id) => request(`/api/modem/${encodeURIComponent(id)}/avaliableFW`);
-  api.postUpdateFW = (id, version) => {
-    const params = new URLSearchParams();
-    params.set('Version', version);
-    return request(`/api/modem/${encodeURIComponent(id)}/updateFW`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
-    });
-  };
 
-  // CMTS tree APIs
-  api.getCmtsModemTreeSummary = () => request('/api/cmts/modem-tree', { method: 'GET' });
-  api.getCmtsDomainModems = (hostname, domain) => {
-    const params = new URLSearchParams();
-    params.set('cmts', hostname);
-    params.set('domain', domain);
-    return request(`/api/cmts/modem-tree?${params.toString()}`, { method: 'GET' });
-  };
+  api.getCmtsModemTreeSummary = () => request('/api/v1/cmts/modem-tree');
+  api.getCmtsDomainModems = (cmts, domain) =>
+    request('/api/v1/cmts/modem-tree?' + new URLSearchParams({ cmts, domain }));
 
-  // Bulk spectrum by modem IDs. Body is { modems: string[], force_tftp?: bool, setup?: {...} }.
-  // Response: { results: [...], errors: [{ modem_id, reason, error }] } covering every requested ID.
-  // opts: { timeoutSec, forceTFTP, concurrency (per-request cap) }
-  api.bulkSpectrum = (modems, setup = {}, opts = {}) => {
-    const params = new URLSearchParams({ timeout: String(Number(opts.timeoutSec || 45)) });
-    if (opts.concurrency) params.set('concurrency', String(Number(opts.concurrency)));
-    const body = {
-      modems: Array.isArray(modems) ? modems : [],
-      force_tftp: !!opts.forceTFTP,
-      setup,
-    };
-    return request(`/api/modem/bulk/spectrum?${params}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  };
+  api.bulkSpectrum = (modems, setup, opts = {}) => capture('bulk', 'spectrum', {
+    modems, setup, force_tftp: opts.forceTFTP,
+    timeout_s: opts.timeoutSec, concurrency: opts.concurrency,
+  });
 
   window.api = api;
 })();

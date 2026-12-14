@@ -4,30 +4,8 @@ import (
 	"net/http"
 
 	"github.com/npo-oss/docsis-toolkit/config"
-	"github.com/npo-oss/docsis-toolkit/internal/cmts"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 )
-
-// CMTSRouter builds and returns the CMTS subrouter.
-// Wrap with:
-//
-//	mux.Handle("/api/cmts/", InstrumentHandler("cmts", gzipMiddleware(http.StripPrefix("/api/cmts", api.CMTSRouter()))))
-//
-// Supported endpoints:
-// - GET /api/cmts/cmtslist
-// - GET /api/cmts/modem-tree[?cmts=<hostname>&domain=<ifName>]
-// - GET /api/cmts/{hostname}/status
-// - GET /api/cmts/{hostname}/macdomainlist
-func CMTSRouter() http.Handler {
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /cmtslist", cmts.CMTSListHandler)
-	mux.HandleFunc("GET /modem-tree", cmts.CMTSModemTreeHandler)
-
-	mux.HandleFunc("GET /{hostname}/status", withCMTS(cmts.CMTSStatusHandler))
-	mux.HandleFunc("GET /{hostname}/macdomainlist", withHostname(cmts.CMTSMacDomainListHandler))
-
-	return mux
-}
 
 // withCMTS wraps a handler needing hostname + CMTS config.
 func withCMTS(h func(http.ResponseWriter, *http.Request, string, *config.DefaultSNMPConfig)) http.HandlerFunc {
@@ -35,7 +13,7 @@ func withCMTS(h func(http.ResponseWriter, *http.Request, string, *config.Default
 		hostname := r.PathValue("hostname")
 		cfg, err := config.GetCMTSConfig(hostname)
 		if err != nil {
-			http.Error(w, "Error retrieving CMTS configuration: "+err.Error(), http.StatusBadRequest)
+			httpjson.Error(w, 404, "Unknown CMTS")
 			return
 		}
 		h(w, r, hostname, cfg)

@@ -1,6 +1,7 @@
 package modem
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/config"
 	"github.com/npo-oss/docsis-toolkit/internal/db"
+	"github.com/npo-oss/docsis-toolkit/internal/httpjson"
 	"github.com/npo-oss/docsis-toolkit/internal/logging"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
 	"github.com/npo-oss/docsis-toolkit/internal/modemLocator"
@@ -19,27 +21,26 @@ import (
 
 // ModemStatus holds all SNMP–derived fields.
 type ModemStatus struct {
-	ModemID              string `json:"modem_id"`
-	SysDescr             string `json:"sysDescr"`
-	DocsDevSerialNumber  string `json:"docsDevSerialNumber"`
-	DocsDevMaxCpe        uint   `json:"docsDevMaxCpe"`
-	DocsDevSwFilename    string `json:"docsDevSwFilename"`
-	DocsDevSwAdminStatus string `json:"docsDevSwAdminStatus"`
-	DocsDevSwOperStatus  string `json:"docsDevSwOperStatus"`
-	//DocsDevSwCurrentVers       string `json:"docsDevSwCurrentVers"`
-	DocsIfDocsisBaseCapability string `json:"docsIfDocsisBaseCapability"`
-	DocsIfCmStatusValue        string `json:"docsIfCmStatusValue"`
-	HWRev                      string `json:"hw_rev"`
-	Vendor                     string `json:"vendor"`
-	SWRev                      string `json:"docsDevSwCurrentVers"`
-	Model                      string `json:"model"`
+	ModemID                    string  `json:"modem_id"`
+	SysDescr                   string  `json:"sys_descr"`
+	DocsDevSerialNumber        *string `json:"docs_dev_serial_number"`
+	DocsDevMaxCpe              *uint   `json:"docs_dev_max_cpe"`
+	DocsDevSwFilename          *string `json:"docs_dev_sw_filename"`
+	DocsDevSwAdminStatus       *string `json:"docs_dev_sw_admin_status"`
+	DocsDevSwOperStatus        *string `json:"docs_dev_sw_oper_status"`
+	DocsIfDocsisBaseCapability *string `json:"docs_if_docsis_base_capability"`
+	DocsIfCmStatusValue        *string `json:"docs_if_cm_status_value"`
+	HWRev                      *string `json:"hw_rev"`
+	Vendor                     *string `json:"vendor"`
+	SWRev                      *string `json:"docs_dev_sw_current_vers"`
+	Model                      *string `json:"model"`
 }
 
 // ModemStatusResponse is the final response embedding SNMP status and modem location.
 type ModemStatusResponse struct {
 	ModemStatus
-	modemLocator.ModemLocation
-	CmMac string `json:"cm_mac"`
+	*modemLocator.ModemLocation
+	CmMac *string `json:"cm_mac"`
 }
 
 // ModemStatusHandler handles the HTTP request.
@@ -50,7 +51,7 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 	// Create SNMP client.
 	snmpClient, err := snmp.NewSNMPClient(modemID, &config.Config.Default)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("SNMP connect error: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 502, "SNMP connect error", err)
 		return
 	}
 	defer snmpClient.Conn.Close()
@@ -58,13 +59,13 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 	// Fetch SNMP–derived modem status.
 	status, err := FetchModemStatus(snmpClient, modemID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to retrieve modem status: %v", err), http.StatusInternalServerError)
+		httpjson.Failure(w, 502, "Failed to retrieve modem status", err)
 		return
 	}
 
 	// --- Database Lookup for Modem ---
-	var location modemLocator.ModemLocation
-	var CmMac string
+	var location *modemLocator.ModemLocation
+	var cmMAC *string
 	database, err := db.OpenReadDB("docsis-toolkit.db")
 	if err != nil {
 		config.LogDebug("DB connection error: %v", err)
@@ -75,13 +76,15 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 		if err != nil {
 			config.LogDebug("Failed to retrieve modem from DB: %v", err)
 		} else {
-			location = modemLocator.ModemLocation{
+			location = &modemLocator.ModemLocation{
 				CMTSHostname:  modemRow.CmtsHostname,
 				CMTSIndex:     int(modemRow.CmtsCmID),
 				CMTSMdIfIndex: int(modemRow.CmtsMdIfIndex),
 				CMTSMdIfName:  modemRow.CmtsMdIfName,
 			}
-			CmMac = fmt.Sprintf("%s:%s:%s:%s:%s:%s", modemRow.CmMac[0:2], modemRow.CmMac[2:4], modemRow.CmMac[4:6], modemRow.CmMac[6:8], modemRow.CmMac[8:10], modemRow.CmMac[10:12])
+			if b, err := hex.DecodeString(modemRow.CmMac); err == nil && len(b) == 6 {
+				cmMAC = new(parseMAC(b))
+			}
 		}
 	}
 	// --- End DB Lookup ---
@@ -90,21 +93,20 @@ func ModemStatusHandler(w http.ResponseWriter, r *http.Request, modemID string) 
 	finalResponse := ModemStatusResponse{
 		ModemStatus:   status,
 		ModemLocation: location,
-		CmMac:         CmMac,
+		CmMac:         cmMAC,
 	}
 	config.LogDebug("ModemStatusHandler took: %v for %s", time.Since(startcomplete), modemID)
 	// Send JSON response.
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(finalResponse); err != nil {
 		logging.Logger().Error("failed to encode modem status response", slog.Any("err", err))
-		http.Error(w, "Failed to send response", http.StatusInternalServerError)
+		httpjson.Error(w, http.StatusInternalServerError, "Failed to send response")
 	}
 }
 
 // FetchModemStatus queries SNMP for modem status fields (excluding location).
 func FetchModemStatus(snmpClient *gosnmp.GoSNMP, modemID string) (ModemStatus, error) {
 	var status ModemStatus
-	status.ModemID = modemID
 
 	// Mapping of OIDs to setter functions.
 	mappings := []struct {
@@ -118,33 +120,36 @@ func FetchModemStatus(snmpClient *gosnmp.GoSNMP, modemID string) (ModemStatus, e
 		}},
 		{oid: mib.DocsDevSerialNumber, setter: func(s *ModemStatus, val interface{}) {
 			if b, ok := val.([]byte); ok {
-				s.DocsDevSerialNumber = string(b)
+				s.DocsDevSerialNumber = new(string(b))
 			}
 		}},
 		{oid: mib.DocsDevMaxCpe, setter: func(s *ModemStatus, val interface{}) {
 			switch v := val.(type) {
 			case uint:
-				s.DocsDevMaxCpe = v
+				s.DocsDevMaxCpe = &v
 			case int:
-				s.DocsDevMaxCpe = uint(v)
+				if v >= 0 {
+					value := uint(v)
+					s.DocsDevMaxCpe = &value
+				}
 			}
 		}},
 		{oid: mib.DocsDevSwFilename, setter: func(s *ModemStatus, val interface{}) {
 			if b, ok := val.([]byte); ok {
-				s.DocsDevSwFilename = string(b)
+				s.DocsDevSwFilename = new(string(b))
 			}
 		}},
 		{oid: mib.DocsDevSwAdminStatus, setter: func(s *ModemStatus, val interface{}) {
 			if v, ok := val.(int); ok {
 				switch v {
 				case 1:
-					s.DocsDevSwAdminStatus = "upgradeFromMgt"
+					s.DocsDevSwAdminStatus = new("upgradeFromMgt")
 				case 2:
-					s.DocsDevSwAdminStatus = "allowProvisioningUpgrade"
+					s.DocsDevSwAdminStatus = new("allowProvisioningUpgrade")
 				case 3:
-					s.DocsDevSwAdminStatus = "ignoreProvisioningUpgrade"
+					s.DocsDevSwAdminStatus = new("ignoreProvisioningUpgrade")
 				default:
-					s.DocsDevSwAdminStatus = "unknown"
+					s.DocsDevSwAdminStatus = new("unknown")
 				}
 			}
 		}},
@@ -152,40 +157,35 @@ func FetchModemStatus(snmpClient *gosnmp.GoSNMP, modemID string) (ModemStatus, e
 			if v, ok := val.(int); ok {
 				switch v {
 				case 1:
-					s.DocsDevSwOperStatus = "inProgress"
+					s.DocsDevSwOperStatus = new("inProgress")
 				case 2:
-					s.DocsDevSwOperStatus = "completeFromProvisioning"
+					s.DocsDevSwOperStatus = new("completeFromProvisioning")
 				case 3:
-					s.DocsDevSwOperStatus = "completeFromMgt"
+					s.DocsDevSwOperStatus = new("completeFromMgt")
 				case 4:
-					s.DocsDevSwOperStatus = "failed"
+					s.DocsDevSwOperStatus = new("failed")
 				case 5:
-					s.DocsDevSwOperStatus = "other"
+					s.DocsDevSwOperStatus = new("other")
 				default:
-					s.DocsDevSwOperStatus = "unknown"
+					s.DocsDevSwOperStatus = new("unknown")
 				}
 			}
 		}},
-		//{oid: mib.DocsDevSwCurrentVers, setter: func(s *ModemStatus, val interface{}) {
-		//	if b, ok := val.([]byte); ok {
-		//		s.DocsDevSwCurrentVers = string(b)
-		//	}
-		//}},
 		{oid: mib.DocsIfDocsisBaseCapability, setter: func(s *ModemStatus, val interface{}) {
 			if v, ok := val.(int); ok {
 				switch v {
 				case 1:
-					s.DocsIfDocsisBaseCapability = "docsis10"
+					s.DocsIfDocsisBaseCapability = new("docsis10")
 				case 2:
-					s.DocsIfDocsisBaseCapability = "docsis11"
+					s.DocsIfDocsisBaseCapability = new("docsis11")
 				case 3:
-					s.DocsIfDocsisBaseCapability = "docsis20"
+					s.DocsIfDocsisBaseCapability = new("docsis20")
 				case 4:
-					s.DocsIfDocsisBaseCapability = "docsis30"
+					s.DocsIfDocsisBaseCapability = new("docsis30")
 				case 5:
-					s.DocsIfDocsisBaseCapability = "docsis31"
+					s.DocsIfDocsisBaseCapability = new("docsis31")
 				default:
-					s.DocsIfDocsisBaseCapability = "unknown"
+					s.DocsIfDocsisBaseCapability = new("unknown")
 				}
 			}
 		}},
@@ -193,53 +193,53 @@ func FetchModemStatus(snmpClient *gosnmp.GoSNMP, modemID string) (ModemStatus, e
 			if v, ok := val.(int); ok {
 				switch v {
 				case 1:
-					s.DocsIfCmStatusValue = "other"
+					s.DocsIfCmStatusValue = new("other")
 				case 2:
-					s.DocsIfCmStatusValue = "notReady"
+					s.DocsIfCmStatusValue = new("notReady")
 				case 3:
-					s.DocsIfCmStatusValue = "notSynchronized"
+					s.DocsIfCmStatusValue = new("notSynchronized")
 				case 4:
-					s.DocsIfCmStatusValue = "phySynchronized"
+					s.DocsIfCmStatusValue = new("phySynchronized")
 				case 21:
-					s.DocsIfCmStatusValue = "dsTopologyResolutionInProgress"
+					s.DocsIfCmStatusValue = new("dsTopologyResolutionInProgress")
 				case 5:
-					s.DocsIfCmStatusValue = "usParametersAcquired"
+					s.DocsIfCmStatusValue = new("usParametersAcquired")
 				case 22:
-					s.DocsIfCmStatusValue = "rangingInProgress"
+					s.DocsIfCmStatusValue = new("rangingInProgress")
 				case 6:
-					s.DocsIfCmStatusValue = "rangingComplete"
+					s.DocsIfCmStatusValue = new("rangingComplete")
 				case 14:
-					s.DocsIfCmStatusValue = "eaeInProgress"
+					s.DocsIfCmStatusValue = new("eaeInProgress")
 				case 15:
-					s.DocsIfCmStatusValue = "dhcpv4InProgress"
+					s.DocsIfCmStatusValue = new("dhcpv4InProgress")
 				case 16:
-					s.DocsIfCmStatusValue = "dhcpv6InProgress"
+					s.DocsIfCmStatusValue = new("dhcpv6InProgress")
 				case 7:
-					s.DocsIfCmStatusValue = "dhcpv4Complete"
+					s.DocsIfCmStatusValue = new("dhcpv4Complete")
 				case 17:
-					s.DocsIfCmStatusValue = "dhcpv6Complete"
+					s.DocsIfCmStatusValue = new("dhcpv6Complete")
 				case 8:
-					s.DocsIfCmStatusValue = "todEstablished"
+					s.DocsIfCmStatusValue = new("todEstablished")
 				case 9:
-					s.DocsIfCmStatusValue = "securityEstablished"
+					s.DocsIfCmStatusValue = new("securityEstablished")
 				case 10:
-					s.DocsIfCmStatusValue = "configFileDownloadComplete"
+					s.DocsIfCmStatusValue = new("configFileDownloadComplete")
 				case 18:
-					s.DocsIfCmStatusValue = "registrationInProgress"
+					s.DocsIfCmStatusValue = new("registrationInProgress")
 				case 11:
-					s.DocsIfCmStatusValue = "registrationComplete"
+					s.DocsIfCmStatusValue = new("registrationComplete")
 				case 13:
-					s.DocsIfCmStatusValue = "accessDenied"
+					s.DocsIfCmStatusValue = new("accessDenied")
 				case 12:
-					s.DocsIfCmStatusValue = "operational"
+					s.DocsIfCmStatusValue = new("operational")
 				case 19:
-					s.DocsIfCmStatusValue = "bpiInit"
+					s.DocsIfCmStatusValue = new("bpiInit")
 				case 20:
-					s.DocsIfCmStatusValue = "forwardingDisabled"
+					s.DocsIfCmStatusValue = new("forwardingDisabled")
 				case 23:
-					s.DocsIfCmStatusValue = "rfMuteAll"
+					s.DocsIfCmStatusValue = new("rfMuteAll")
 				default:
-					s.DocsIfCmStatusValue = "unknown"
+					s.DocsIfCmStatusValue = new("unknown")
 				}
 			}
 		}},
@@ -252,30 +252,36 @@ func FetchModemStatus(snmpClient *gosnmp.GoSNMP, modemID string) (ModemStatus, e
 	}
 	startTime := time.Now()
 	// Execute SNMP Get.
-	result, err := snmpClient.Get(oids)
-	if err != nil || len(result.Variables) == 0 {
-		return status, fmt.Errorf("failed to retrieve modem status via SNMP")
+	vars, err := snmp.SNMPBulkGet(snmpClient, oids)
+	if err != nil {
+		return status, err
 	}
-
-	// Map SNMP variables.
-
-	for _, variable := range result.Variables {
-		for _, mapping := range mappings {
-			if strings.HasPrefix(variable.Name, mapping.oid) {
-				mapping.setter(&status, variable.Value)
-			}
-		}
+	for i, v := range vars {
+		mappings[i].setter(&status, v.Value)
 	}
-
-	// Extract extra details from SysDescr.
-	status.HWRev, status.Vendor, status.SWRev, status.Model = parseSysDescrDetails(status.SysDescr)
-
+	if status == (ModemStatus{}) {
+		return status, fmt.Errorf("no usable modem status fields")
+	}
+	status.ModemID = modemID
+	hw, vendor, sw, model := parseSysDescrDetails(status.SysDescr)
+	if hw != "" {
+		status.HWRev = &hw
+	}
+	if vendor != "" {
+		status.Vendor = &vendor
+	}
+	if sw != "" {
+		status.SWRev = &sw
+	}
+	if model != "" {
+		status.Model = &model
+	}
 	config.LogDebug("Getting and Mapping of SNMP values took: %v", time.Since(startTime))
 	return status, nil
 }
 
 func parseMAC(value interface{}) string {
-	if macBytes, ok := value.([]byte); ok {
+	if macBytes, ok := value.([]byte); ok && len(macBytes) == 6 {
 		var macParts []string
 		for _, b := range macBytes {
 			macParts = append(macParts, fmt.Sprintf("%02X", b))
@@ -328,17 +334,15 @@ type ModemSysDescr struct {
 func FetchModemSysDescr(snmpClient *gosnmp.GoSNMP, modemID string) (ModemSysDescr, error) {
 	var out ModemSysDescr
 	// Only sysDescr.0
-	result, err := snmpClient.Get([]string{mib.SysDescr})
-	if err != nil || len(result.Variables) == 0 {
-		return out, fmt.Errorf("failed to retrieve sysDescr via SNMP")
+	result, err := snmp.SNMPGet(snmpClient, mib.SysDescr)
+	if err != nil {
+		return out, err
 	}
-	for _, variable := range result.Variables {
-		if strings.HasPrefix(variable.Name, mib.SysDescr) {
-			if b, ok := variable.Value.([]byte); ok {
-				out.SysDescr = string(b)
-			}
-		}
+	value, ok := result.Variables[0].Value.([]byte)
+	if !ok || len(value) == 0 {
+		return out, fmt.Errorf("missing system description")
 	}
+	out.SysDescr = string(value)
 	out.HWRev, out.Vendor, out.SWRev, out.Model = parseSysDescrDetails(out.SysDescr)
 	return out, nil
 }

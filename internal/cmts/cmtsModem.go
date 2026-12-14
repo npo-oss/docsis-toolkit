@@ -14,16 +14,15 @@ import (
 
 // ExtendedRFUpChannel contains extended upstream channel information.
 type ExtendedRFUpChannel struct {
-	CMTSUsID          int     `json:"cmts_us_id"`
-	CenterFreqMhz     float64 `json:"center_freq_in_mhz"`
-	RxPower           float64 `json:"rx_power"`
-	UsSNR             float64 `json:"us_snr"`
-	Unerroreds        int     `json:"unerroreds"`
-	Correcteds        int     `json:"correcteds"`
-	Uncorrectables    int     `json:"uncorrectables"`
-	BER               float64 `json:"ber"`
-	ModulationProfile float64 `json:"mod_prof"`
-	Width             float64 `json:"width"`
+	CenterFreqMhz     float64  `json:"-"`
+	CMTSUsID          int      `json:"cmts_ifindex"`
+	RxPower           float64  `json:"rx_delta_db"`
+	UsSNR             *float64 `json:"us_snr_db"`
+	Unerroreds        *int     `json:"unerroreds"`
+	Correcteds        *int     `json:"correcteds"`
+	Uncorrectables    *int     `json:"uncorrectables"`
+	ModulationProfile int64    `json:"modulation_profile"`
+	Width             float64  `json:"width_mhz"`
 }
 
 // GetExtendedRFUpChannelsForModem retrieves extended upstream channel info for a given modem. ATDMA only for now
@@ -110,30 +109,35 @@ func GetExtendedRFUpChannelsForModem(modemId string) ([]ExtendedRFUpChannel, err
 	var channels []ExtendedRFUpChannel
 	// Use the keys from the RxPower map as the base.
 	for usIfIndex, rxVal := range results["rx"] {
-		snrVal := results["snr"][usIfIndex]
-		unerr := results["unerr"][usIfIndex]
-		corr := results["corr"][usIfIndex]
-		uncorr := results["uncorr"][usIfIndex]
-		total := unerr + corr + uncorr
-		var ber float64
-		if total > 0 {
-			ber = float64(corr+uncorr) / float64(total)
+		counter := func(key string) *int {
+			v, ok := results[key][usIfIndex]
+			if !ok {
+				return nil
+			}
+			return &v
+		}
+		var snr *float64
+		if v, ok := results["snr"][usIfIndex]; ok {
+			snr = new(float64(v) / 10)
 		}
 		var Param = &db.GetUsDataByCmtsAndIfIndexParams{
 			CmtsHostname: cmtsHostname,
 			Ifindex:      int64(usIfIndex),
 		}
-		usData, _ := queries.GetUsDataByCmtsAndIfIndex(ctx, *Param)
+		usData, err := queries.GetUsDataByCmtsAndIfIndex(ctx, *Param)
+		if err != nil || usData.Freq == 0 {
+			continue
+		}
 		channels = append(channels, ExtendedRFUpChannel{
-			CMTSUsID:          usIfIndex,
-			RxPower:           float64(int(rxVal-int(usData.RxPower))) / 10, // absolute RxPower is not desirable. Rather we return a delta from the configured RxPower target to real.
-			UsSNR:             float64(snrVal) / 10,
-			Unerroreds:        unerr,
-			Correcteds:        corr,
-			Uncorrectables:    uncorr,
-			BER:               ber,
+			CMTSUsID:       usIfIndex,
+			RxPower:        float64(rxVal-int(usData.RxPower)) / 10, // absolute RxPower is not desirable. Rather we return a delta from the configured RxPower target to real.
+			UsSNR:          snr,
+			Unerroreds:     counter("unerr"),
+			Correcteds:     counter("corr"),
+			Uncorrectables: counter("uncorr"),
+
 			CenterFreqMhz:     float64(usData.Freq) / 1e6,
-			ModulationProfile: float64(usData.ModProf),
+			ModulationProfile: usData.ModProf,
 			Width:             float64(usData.Width) / 1e6,
 		})
 	}

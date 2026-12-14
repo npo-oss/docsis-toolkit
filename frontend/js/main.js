@@ -23,7 +23,7 @@ function watchStartupStatus() {
     if (!banner) return;
     let wasStarting = false;
     const poll = () => {
-        fetch("/api/status", { headers: { Accept: "application/json" } })
+        fetch("/api/v1/status", { headers: { Accept: "application/json" } })
             .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
             .then((status) => {
                 if (status.state === "starting") {
@@ -204,20 +204,21 @@ const PAGE_CONFIG = {
     modemUsPreEq: preEqPage("Upstream"),
     modemOfdmConst: createStandardPage({
         title: "Downstream OFDM Constellation Analyzer",
-        buttonText: "Fetch Constellation Data",
+        buttonText: "Capture constellation",
         statusTableId: "OfdmConstellationStatusTable",
         beforeTable: `
-        <div id="constellationWarning" class="alert alert-warning d-flex align-items-center w-100" role="alert" style="font-size: 0.9em;">
-            <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>
-            Some Modems like FB66x0 might not return Constellation Data. This is not necessarily an error.
-        </div>
+        <label for="modulationOffset" class="form-label mt-2">Modulation order offset</label>
+        <select id="modulationOffset" class="form-select w-auto">
+            ${Array.from({ length: 11 }, (_, n) => `<option value="${n}">${n}</option>`).join('')}
+        </select>
+        <p class="form-text">0 selects the lowest order in use on each channel. Changing the offset does not start a capture.</p>
         `,
         afterTable: `
         <div id="OfdmConstellationChartContainer" class="d-flex flex-wrap gap-2"></div>
         `,
         script: "/js/modemOfdmConstellation.js",
         submitHandler: "fetchModemOfdmConstellation",
-        autoFetchHandler: "fetchModemOfdmConstellation",
+        autoFetchHandler: null,
     }),
     modemOfdmMer: createStandardPage({
         title: "OFDM MER Analyzer",
@@ -428,12 +429,6 @@ const PAGE_CONFIG = {
         </div>
         <div id="firmwareSection" class="mt-3" style="display: none;">
             <h2>Available Firmware</h2>
-            ${window.FEATURES && window.FEATURES.firmwareUpdate ? `
-            <div class="input-group mb-3">
-                <label for="firmwareDropdown" class="input-group-text">Firmware</label>
-                <select id="firmwareDropdown" class="form-select"></select>
-                <button type="button" id="updateFirmwareBtn" class="btn btn-success">Update Firmware</button>
-            </div>` : ''}
             <table id="firmwareTable" class="table table-bordered table-sm">
                 <thead>
                     <tr>
@@ -446,12 +441,6 @@ const PAGE_CONFIG = {
             </table>
         </div>
         `,
-        afterScript: () => {
-            const btn = document.getElementById("updateFirmwareBtn");
-            if (btn && typeof window.updateFirmware === "function") {
-                btn.addEventListener("click", window.updateFirmware);
-            }
-        },
     },
     cmtsModemTree: {
         script: "/js/cmtsModemTree.js",
@@ -658,7 +647,7 @@ function attachPageHandlers(config) {
             window.modemUi.attachForm(
                 config.formId || "modemForm",
                 handler,
-                { inputId: config.inputId || "modemId" }
+                { inputId: config.inputId || "modemId", updateUrl: config.autoFetchHandler !== null }
             );
         } else {
             console.warn(`Handler ${config.submitHandler} not found.`);
@@ -754,7 +743,7 @@ function parseAutoFetch(value) {
 }
 
 function maybeAutoFetch(config, modemID, autoFetch) {
-    if (!autoFetch || !modemID) return;
+    if (!autoFetch || !modemID || config.autoFetchHandler === null) return;
     const handlerName = config.autoFetchHandler || config.submitHandler;
     if (!handlerName) return;
     const handler = window[handlerName];
