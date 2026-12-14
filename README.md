@@ -14,8 +14,10 @@ Download the Linux archive for your CPU and SHA256SUMS from [Releases](https://g
 set -e
 archive=docsis-toolkit-v1.0.0-linux-amd64.tar.gz
 grep -F "  ./$archive" SHA256SUMS | sha256sum --check -
-tar -xzf "$archive"
-cd "${archive%.tar.gz}"
+dir=${archive%.tar.gz}
+mkdir "$dir"
+tar -xzf "$archive" --strip-components=1 -C "$dir"
+cd "$dir"
 cp -n config.yaml.example config.yaml
 ./docsis-toolkit --version
 ./docsis-toolkit --web.listen-address=127.0.0.1:8080

@@ -12,7 +12,7 @@ First stable release for operators troubleshooting DOCSIS 3.0 and newer networks
 
 ### Migration from development builds
 
-- Replace unversioned application URLs with `/api/v1`. Read status, RF and ATDMA with GET. Use POST with JSON for spectrum, OFDMA pre-EQ, RxMER and constellation. Move capture options out of query strings. See the [API guide](https://github.com/npo-oss/docsis-toolkit/blob/main/docs/api.md).
+- Replace unversioned application URLs with `/api/v1`. Read status, RF and ATDMA with GET. Use POST with JSON for spectrum, OFDMA pre-EQ, RxMER and constellation. Move capture options out of query strings. See the API guide linked from the packaged README.
 - Update parsers for snake_case keys, explicit units, null readings, per-item errors and HTTP 200 bulk responses. Check each outcome even when the request succeeds.
 - Replace the binary and frontend together. Reconcile local settings with the included examples. Firmware is catalogue-only. Old single-technology bookmarks open the unified analyzer without starting a capture.
 - Use the stable version tag for reproducible deployments. The rolling preview is now called `main` and uses the GitHub tag `rolling-main`.

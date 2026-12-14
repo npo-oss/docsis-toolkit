@@ -36,6 +36,7 @@ if [[ $GITHUB_REF_TYPE == tag ]]; then
     fi
     awk -v heading="## ${VERSION%-rc.*}" '/^## / { if (printing) exit; printing=($0==heading); next } printing' CHANGELOG.md > dist/notes
     grep -q '[[:alnum:]]' dist/notes
+    printf '\n[API guide](%s/%s/blob/%s/docs/api.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> dist/notes
     options=(--latest=false)
     if [[ $VERSION == *-rc.* ]]; then options+=(--prerelease); fi
     gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file dist/notes "${options[@]}" "${files[@]}"
