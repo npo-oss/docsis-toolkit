@@ -136,11 +136,6 @@ h5 { font-size: 1.05rem; margin: 0.4rem 0 0.4rem; }
   font-weight: 500;
 }
 
-.tree-meta-loading {
-  color: #6c757d;
-  font-style: italic;
-}
-
 .tree-meta-stale {
   width: 6px;
   height: 6px;
@@ -182,3 +177,37 @@ h5 { font-size: 1.05rem; margin: 0.4rem 0 0.4rem; }
 
 /* uPlot inline legend spacing and visibility */
 .uplot-legend-inline { display: block; margin: 4px 0 6px; line-height: 1.25; }
+
+.result-dot {
+  display: inline-block;
+  vertical-align: middle;
+  width: .65em;
+  height: .65em;
+  margin-left: .4em;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner-border { animation: none; }
+}
+
+/* Reserve the expand control, channel name and ID while scrolling across metrics. */
+#UsPreEqSummary > table { border-collapse: separate; border-spacing: 0; }
+#UsPreEqSummary > table > :is(thead, tbody) > tr > * { border-width: 0 1px 1px 0; }
+#UsPreEqSummary > table > :is(thead, tbody) > tr:not([data-detail-for]) > :nth-child(-n+3) {
+  position: sticky;
+  z-index: 1;
+  background: var(--bs-body-bg);
+  white-space: nowrap;
+}
+#UsPreEqSummary > table > :is(thead, tbody) > tr > :first-child { left: 0; min-width: 3rem; border-left-width: 1px; }
+#UsPreEqSummary > table > :is(thead, tbody) > tr > :nth-child(2) { left: 3rem; min-width: 6rem; }
+#UsPreEqSummary > table > :is(thead, tbody) > tr > :nth-child(3) { left: 9rem; border-right: 1px solid var(--bs-border-color); }
+@media (max-width: 575px) {
+  #modemForm .input-group { row-gap: .35rem; }
+  #modemForm #modemId { flex-basis: 100%; border-radius: var(--bs-border-radius); }
+  #modemForm button[type=submit] {
+    flex: 1;
+    margin-left: 0;
+    border-radius: var(--bs-border-radius) 0 0 var(--bs-border-radius);
+  }
+}

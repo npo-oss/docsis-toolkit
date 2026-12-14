@@ -36,9 +36,7 @@
                         <li><a class="dropdown-item" href="#/modem/firmware" id="modemFirmwareLink">Modem Firmware</a></li>
                         <li><a class="dropdown-item" href="#/modem/rf-channels" id="modemRfChannelLink">RF Channel Viewer</a></li>
                         <li><a class="dropdown-item" href="#/modem/ds-spectrum" id="modemDsSpectrumLink">DS Spectrum Analyzer</a></li>
-                        <li><a class="dropdown-item" href="#/modem/ofdma-preeq" id="modemOfdmaPreEqLink">OFDMA Pre Eq Analyzer</a></li>
-                        <li><a class="dropdown-item" href="#/modem/atdma-preeq" id="modemAtdmaPreEqLink">ATDMA Pre Eq Analyzer</a></li>
-                        <li><a class="dropdown-item" href="#/modem/us-preeq" id="modemUsPreEqLink">Upstream Pre Eq Analyzer</a></li>
+                        <li><a class="dropdown-item" href="#/modem/us-preeq" id="modemUsPreEqLink">Upstream Pre-EQ Analyzer</a></li>
                         <li><a class="dropdown-item" href="#/modem/ofdm-constellation" id="modemOfdmConstLink">Downstream OFDM Constellation</a></li>
                         <li><a class="dropdown-item" href="#/modem/ofdm-mer" id="modemOfdmMerLink">Downstream OFDM MER</a></li>
                     </ul>
@@ -55,7 +53,28 @@
             </ul>
             </div>
         </div>
+        <button class="btn btn-sm btn-outline-secondary me-2" data-bs-toggle="offcanvas" data-bs-target="#activityPanel" aria-controls="activityPanel">
+            Activity <span class="badge text-bg-danger" id="unread" aria-live="polite"></span>
+        </button>
     </nav>
+    <aside class="offcanvas offcanvas-end" tabindex="-1" id="activityPanel" aria-labelledby="activityTitle">
+        <div class="offcanvas-header">
+            <h2 class="offcanvas-title" id="activityTitle">Activity</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close activity"></button>
+        </div>
+        <div class="offcanvas-body pt-0">
+            <div class="d-flex gap-2">
+                <select id="activityFilter" class="form-select form-select-sm" aria-label="Filter activity">
+                    <option value="">All operations</option><option>Running</option><option>Success</option>
+                    <option>Warning</option><option>Failed</option>
+                </select>
+                <button class="btn btn-sm btn-outline-secondary" id="copyActivity">Copy</button>
+                <button class="btn btn-sm btn-outline-secondary" id="clearActivity">Clear</button>
+            </div>
+            <p class="form-text">Latest 100 operations in this tab</p>
+            <div id="activityList"></div>
+        </div>
+    </aside>
 
     <!-- Shown while the initial CMTS collection runs (see watchStartupStatus in js/main.js) -->
     <div class="alert alert-info d-none mx-2 mt-2 mb-0 py-2" id="startupBanner" role="status">
@@ -71,6 +90,7 @@
     <!-- Core Shared Scripts -->
     <script src="{{ asset "/js/core/dom.js" }}"></script>
     <script src="{{ asset "/js/core/api.js" }}"></script>
+    <script src="{{ asset "/js/core/activity.js" }}"></script>
     <script src="{{ asset "/js/core/modem.js" }}"></script>
     <script src="{{ asset "/js/core/charts.js" }}"></script>
     <script src="{{ asset "/js/core/preeq.js" }}"></script>
@@ -79,7 +99,6 @@
     <script>
       // Generated server-side via template helper; maps plain paths to hashed, immutable URLs
       window.ASSETS = {
-        "/js/modemStatus.js": "{{ asset "/js/modemStatus.js" }}",
         "/js/modemDsSpectrum.js": "{{ asset "/js/modemDsSpectrum.js" }}",
         "/js/modemUsPreEq.js": "{{ asset "/js/modemUsPreEq.js" }}",
         "/js/modemOfdmConstellation.js": "{{ asset "/js/modemOfdmConstellation.js" }}",

@@ -19,18 +19,6 @@
 
   const CACHE_TTL_MS = 60 * 1000;
 
-  const MODEM_PAGE_ACTIONS = [
-    { page: 'modemStatus', label: 'Status' },
-    { page: 'modemFirmware', label: 'Firmware' },
-    { page: 'modemRfChannel', label: 'RF Channels' },
-    { page: 'modemDsSpectrum', label: 'DS Spectrum' },
-    { page: 'modemOfdmaPreEq', label: 'OFDMA PreEq' },
-    { page: 'modemAtdmaPreEq', label: 'ATDMA PreEq' },
-    { page: 'modemUsPreEq', label: 'Upstream PreEq' },
-    { page: 'modemOfdmConst', label: 'OFDM Constellation' },
-    { page: 'modemOfdmMer', label: 'OFDM MER' },
-  ];
-
   function init({ containerId, noticeId, refreshButtonId } = {}) {
     state.containerId = containerId;
     state.noticeId = noticeId;
@@ -51,7 +39,7 @@
     const handler = (event) => {
       event.preventDefault();
       if (window.api && typeof window.api.bumpScope === 'function') window.api.bumpScope();
-      loadTree();
+      loadTree(event.isTrusted);
     };
     button.addEventListener('click', handler);
     state.refreshButton = button;
@@ -82,14 +70,15 @@
     }
   }
 
-  async function loadTree() {
+  async function loadTree(manual = false) {
     if (!window.api || typeof window.api.getCmtsModemTreeSummary !== 'function') {
       showError('API helper unavailable.');
       return;
     }
     setLoading(true);
     try {
-      const data = await window.api.getCmtsModemTreeSummary();
+      const read = api.getCmtsModemTreeSummary;
+      const data = await (manual ? activity.track('Refresh modem tree', '', read) : read());
       renderTree(Array.isArray(data?.cmts) ? data.cmts : []);
     } catch (error) {
       if (window.api && typeof window.api.isAbort === 'function' && window.api.isAbort(error)) {
@@ -118,24 +107,11 @@
     if (state.refreshButton) {
       state.refreshButton.disabled = isLoading;
     }
-    if (notice) {
-      notice.innerHTML = '';
-    }
+    if (isLoading && notice) notice.replaceChildren();
     if (!container) return;
 
     if (isLoading) {
-      container.innerHTML = '';
-      container.classList.add('position-relative');
-      const wrapper = document.createElement('div');
-      wrapper.className = 'd-flex justify-content-center py-4';
-      if (window.dom && typeof window.dom.spinner === 'function') {
-        wrapper.appendChild(window.dom.spinner({ small: false }));
-      } else {
-        wrapper.textContent = 'Loading…';
-      }
-      container.appendChild(wrapper);
-    } else {
-      container.classList.remove('position-relative');
+      container.replaceChildren(dom.spinner('Loading modem tree'));
     }
   }
 
@@ -285,7 +261,7 @@
       loadingRow.dataset.parent = domainId;
       const td = document.createElement('td');
       td.colSpan = 1;
-      td.textContent = 'Loading…';
+      td.append(dom.spinner('Loading domain modems'));
       loadingRow.appendChild(td);
       placeholder.replaceWith(loadingRow);
       fetchDomainModems(domainId, meta).then(() => {
@@ -306,7 +282,7 @@
       }).catch((err) => {
         console.error('Failed to load domain modems', err);
         loadingRow.classList.add('text-danger');
-        loadingRow.firstChild.textContent = 'Failed to load';
+        loadingRow.firstChild.textContent = 'Failed to load — ' + err.message;
       });
       return;
     }
@@ -331,7 +307,7 @@
       return Promise.reject(new Error('api.getCmtsDomainModems unavailable'));
     }
     if (domainFetchPromises.has(domainId)) return domainFetchPromises.get(domainId);
-    const p = window.api.getCmtsDomainModems(hostname, name)
+    const p = activity.track('Load domain', hostname + ' / ' + name, () => api.getCmtsDomainModems(hostname, name))
       .then((data) => {
         const cmts = Array.isArray(data?.cmts) ? data.cmts[0] : null;
         const domain = cmts && Array.isArray(cmts.domains) ? cmts.domains[0] : null;
@@ -370,19 +346,8 @@
     const wrapper = document.createElement('div');
     wrapper.className = 'tree-leaf-wrapper';
 
-    const macButton = document.createElement('button');
-    macButton.type = 'button';
-    macButton.className = 'btn btn-link btn-sm tree-modem-link p-0';
-    macButton.textContent = mac;
-    macButton.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (typeof window.navigateToModemPage === 'function') {
-        window.navigateToModemPage('modemStatus', mac, { autoFetch: true });
-      }
-    });
-
-    wrapper.appendChild(macButton);
+    wrapper.append(dom.el('a', { className: 'btn btn-link btn-sm tree-modem-link p-0',
+      text: mac, attrs: { href: modemUi.href('modemStatus', mac) } }));
 
     const meta = document.createElement('span');
     meta.className = 'tree-modem-meta';
@@ -403,7 +368,7 @@
     reloadBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      ensureModemDetails(mac, { force: true, live: true });
+      activity.track('Read modem status', mac, () => ensureModemDetails(mac, { force: true, live: true })).catch(() => {});
     });
     wrapper.appendChild(reloadBtn);
 
@@ -433,23 +398,11 @@
     menu.className = 'dropdown-menu';
     menu.setAttribute('role', 'menu');
 
-    MODEM_PAGE_ACTIONS.forEach((action) => {
-      const li = document.createElement('li');
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'dropdown-item';
-      item.setAttribute('role', 'menuitem');
-      item.textContent = action.label;
-      item.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (typeof window.navigateToModemPage === 'function') {
-          window.navigateToModemPage(action.page, mac, { autoFetch: true });
-        }
-      });
-      li.appendChild(item);
-      menu.appendChild(li);
-    });
+    for (const [page, [label]] of Object.entries(modemUi.pages)) {
+      const item = dom.el('a', { className: 'dropdown-item', text: label,
+        attrs: { role: 'menuitem', href: modemUi.href(page, mac) } });
+      menu.append(dom.el('li', { children: [item] }));
+    }
 
     container.appendChild(toggle);
     container.appendChild(menu);
@@ -495,7 +448,6 @@
     const promise = window.api.getStatus(identifier)
       .then((data) => {
         modemDetailsCache.set(mac, { data: data || {}, fetchedAt: Date.now(), live: true });
-        updateModemMeta(mac);
         return data;
       })
       .catch((error) => {
@@ -505,11 +457,12 @@
         }
         console.error('Failed to load modem status', mac, error);
         modemDetailsCache.delete(mac);
-        setModemError(mac, 'status error');
+        setModemError(mac, error.message);
         throw error;
       })
       .finally(() => {
         modemDetailPromises.delete(mac);
+        if (modemDetailsCache.has(mac)) updateModemMeta(mac);
       });
     modemDetailPromises.set(mac, promise);
     updateModemMeta(mac);
@@ -523,17 +476,16 @@
     node.innerHTML = '';
     const entry = modemDetailsCache.get(mac);
     const data = entry?.data;
+    if (modemDetailPromises.has(mac)) {
+      node.append(dom.spinner('Reading status'));
+      return;
+    }
     if (data) {
       const details = [];
       if (data.vendor) details.push({ label: 'Vendor', value: data.vendor, hideLabel: true });
       if (data.model) details.push({ label: 'Model', value: data.model, hideLabel: true });
       if (data.docs_dev_sw_current_vers) details.push({ label: 'SW', value: data.docs_dev_sw_current_vers });
       renderModemDetails(node, details, { stale: Boolean(entry && Date.now() - entry.fetchedAt >= CACHE_TTL_MS), live: Boolean(entry && entry.live) });
-      return;
-    }
-    if (modemDetailPromises.has(mac)) {
-      node.classList.add('tree-meta-loading');
-      node.textContent = '…';
       return;
     }
     node.textContent = '';

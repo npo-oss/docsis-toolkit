@@ -19,13 +19,30 @@
     if (opts.children) opts.children.forEach(c => node.appendChild(c));
     return node;
   }
-  // Bootstrap spinner wrapper; `small` keeps loaders unobtrusive.
-  function spinner({ small = true } = {}) {
-    const className = ['spinner-border', 'text-primary'];
-    if (small) className.push('spinner-border-sm');
-    const s = el('div', { className: className.join(' '), attrs: { role: 'status' } });
-    s.appendChild(el('span', { className: 'visually-hidden', text: 'Loading...' }));
-    return s;
+  const clock = time => new Date(time).toLocaleTimeString('en-GB', { hour12: false });
+  const stamp = time => new Date(time).toLocaleString('en-GB', { hour12: false, timeZoneName: 'short' });
+  function spinner(label, started = Date.now()) {
+    const node = el('span', { className: 'd-inline-flex align-items-center gap-2', attrs: { role: 'status' } });
+    node.append(el('span', { className: 'spinner-border spinner-border-sm text-primary', attrs: { 'aria-hidden': true } }),
+      label, el('span', { attrs: { 'data-elapsed': started } }));
+    return node;
+  }
+  setInterval(() => {
+    for (const el of document.querySelectorAll('[data-elapsed]')) {
+      const seconds = Math.floor((Date.now() - Number(el.dataset.elapsed)) / 1000);
+      if (seconds >= 5) el.textContent = seconds + ' s';
+    }
+  }, 1000);
+  async function copyButton(button, text) {
+    const label = button.textContent;
+    button.disabled = true;
+    try {
+      await dom.copyToClipboard(text);
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Copy failed';
+    }
+    setTimeout(() => { button.textContent = label; button.disabled = false; }, 1600);
   }
   function alert(kind, text, opts = {}) {
     const { dismissible = false } = opts;
@@ -51,7 +68,7 @@
     });
   }
 
-  window.dom = { qs, qsa, clear, el, spinner, alert, setTableRows };
+  window.dom = { qs, qsa, clear, el, spinner, clock, stamp, copyButton, alert, setTableRows };
 })();
 
 // Clipboard helper (best-effort fallback)
@@ -61,7 +78,7 @@
     if (navigator.clipboard && navigator.clipboard.writeText) {
       return navigator.clipboard.writeText(String(text));
     }
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const ta = document.createElement('textarea');
       ta.value = String(text);
       ta.style.position = 'fixed';
@@ -69,8 +86,7 @@
       document.body.appendChild(ta);
       ta.focus();
       ta.select();
-      try { document.execCommand('copy'); } catch (e) {}
-      document.body.removeChild(ta);
+      try { if (!document.execCommand('copy')) reject(new Error('Copy denied')); } finally { ta.remove(); }
       resolve();
     });
   }

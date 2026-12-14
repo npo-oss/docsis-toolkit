@@ -47,31 +47,6 @@ test('circular impulse wraps before zero and broad echoes group at the strongest
     assert.equal(preeq.cpNs(128), 1250);
 });
 
-test('resubmitting reuses an in-flight OFDMA capture, a later refresh starts a new one', async t => {
-    await import('../../frontend/js/core/api.js');
-    const requests = t.mock.method(globalThis, 'fetch', async () => Response.json({ ofdma_pre_eq_data: [] }));
-    const first = api.getOfdmaPreEq('modem');
-    api.bumpScope();
-    await Promise.all([first, api.getOfdmaPreEq('modem')]);
-    assert.equal(requests.mock.callCount(), 1);
-    assert.equal(requests.mock.calls[0].arguments[1].signal.aborted, false);
-    await api.getOfdmaPreEq('modem');
-    assert.equal(requests.mock.callCount(), 2);
-});
-
-test('a changed hash delegates fetching to navigation, submitting the same ID fetches once', async () => {
-    await import('../../frontend/js/core/modem.js');
-    globalThis.location = { hash: '' };
-    globalThis.document = { getElementById: () => ({ value: '192.0.2.1' }) };
-    globalThis.updateUrlWithModemID = id => { location.hash = '#/modem/' + id + '/us-preeq'; };
-    const calls = [];
-    const submit = modemUi.createSubmitHandler(id => calls.push(id));
-    submit();
-    assert.deepEqual(calls, []);
-    submit();
-    assert.deepEqual(calls, ['192.0.2.1']);
-});
-
 test('OFDMA warns about mask-induced echoes even with a valid impulse', () => {
     const ch = { phase_raw_rad: [0, null, 0], analysis: { impulse: { mag_db: [0, -6, -6] } } };
     const [row] = preeq.summaryRows(null, { ofdma_pre_eq_data: [ch] });

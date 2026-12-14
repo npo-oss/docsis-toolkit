@@ -1,5 +1,5 @@
 // core/modem.js
-// Aggregates helpers for modem pages (status rows, spinners, error rendering, form wiring).
+// One selected modem per tab. Views own their DOM and charts, the session owns responses.
 
 (function () {
   // Resolve DOM nodes from either an element reference or an id string.
@@ -24,6 +24,7 @@
       { key: 'modem_id', label: 'Modem ID' },
       { key: 'cm_mac', label: 'CM MAC' },
       { key: 'sys_descr', label: 'System description' },
+      { key: 'model', label: 'Model' },
       { key: 'docs_dev_serial_number', label: 'Serial number' },
       { key: 'docs_dev_max_cpe', label: 'Maximum CPE' },
       { key: 'docs_dev_sw_admin_status', label: 'Firmware policy' },
@@ -37,28 +38,6 @@
       { key: 'cmts_us_name', label: 'US Channel' },
     ],
   };
-
-  function resolveFields(set) {
-    if (Array.isArray(set)) return set;
-    return FIELD_SETS[set] || FIELD_SETS.basic;
-  }
-
-  // Build [label, value] tuples for a given status field-set alias.
-  function statusRows(data, set = 'basic') {
-    if (!data) return [];
-    return resolveFields(set).map((field) => {
-      if (Array.isArray(field)) {
-        const [label, key] = field;
-        return [label, data[key]];
-      }
-      if (typeof field === 'string') {
-        return [field, data[field]];
-      }
-      const key = field.key;
-      const label = field.label || key;
-      return [label, data[key]];
-    });
-  }
 
   // Destroy the Chart.js charts inside el before its content is replaced; Chart.js keeps them otherwise.
   function releaseCharts(el) {
@@ -80,170 +59,238 @@
     });
   }
 
-  // Replace a container with an error message (supports tables as well).
-  // err (optional): its message, e.g. the backend's error text, is appended to text.
-  function renderError(target, text, err) {
-    const el = getElement(target);
-    if (!el) return;
-    if (text && err && err.message) text = `${text} (${err.message.trim()})`;
-    el.classList.remove('position-relative');
-    if (el.tagName === 'TABLE') {
-      const tbody = el.tBodies[0] || el.appendChild(document.createElement('tbody'));
-      tbody.innerHTML = '';
-      const tr = document.createElement('tr');
-      const td = document.createElement('td');
-      const colCount = (el.tHead && el.tHead.rows[0] && el.tHead.rows[0].cells.length) || 1;
-      td.colSpan = colCount;
-      td.className = 'text-danger';
-      td.textContent = text || '';
-      tr.appendChild(td);
-      tbody.appendChild(tr);
-      return;
-    }
-    releaseCharts(el);
-    el.innerHTML = '';
-    if (text) {
-      const p = document.createElement('p');
-      p.className = 'text-danger';
-      p.textContent = text;
-      el.appendChild(p);
-    }
-  }
-
-  // Inject a centred loading state into a container while data loads.
-  // For chart containers, show a skeleton placeholder; otherwise show a spinner.
-  function showSpinner(target) {
-    const el = getElement(target);
-    if (!el || !window.dom || typeof window.dom.spinner !== 'function') return el;
-    releaseCharts(el);
-    el.innerHTML = '';
-    el.classList.add('position-relative');
-
-    const isChartContainer = el.classList.contains('chart-container');
-    if (isChartContainer) {
-      const skeleton = document.createElement('div');
-      // glow on small screens; wave on md+ screens
-      const prefersWave = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(min-width: 768px)').matches;
-      skeleton.className = (prefersWave ? 'placeholder-wave' : 'placeholder-glow') + ' w-100 h-100';
-      const bar = document.createElement('span');
-      bar.className = 'placeholder w-100 h-100 d-block';
-      skeleton.appendChild(bar);
-      el.appendChild(skeleton);
-      return skeleton;
-    }
-
-    const wrapper = document.createElement('div');
-    wrapper.className = 'd-flex justify-content-center py-3';
-    wrapper.appendChild(window.dom.spinner({ small: true }));
-    el.appendChild(wrapper);
-    return wrapper;
-  }
-
   // Prepare a canvas inside a container (clearing any spinner/error markup first).
   function ensureCanvas(container, canvasId) {
     const el = getElement(container);
     if (!el) return null;
     releaseCharts(el);
     el.innerHTML = '';
-    el.classList.remove('position-relative');
+    el.hidden = false;
     const canvas = document.createElement('canvas');
     if (canvasId) canvas.id = canvasId;
     el.appendChild(canvas);
     return canvas;
   }
 
-  // Fetch modem status once and wire the results into a supplied table.
-  // isCurrent (optional): checked before the table is written, so a late response of a superseded fetch is dropped.
-  function loadStatus(modemId, { tableId, statusSet = 'basic', errorMessage = 'Error fetching modem status. Please try again.', silent = false, isCurrent = () => true } = {}) {
-    if (!window.api || typeof window.api.getStatus !== 'function') {
-      return Promise.reject(new Error('api.getStatus unavailable'));
+  const pages = {
+    modemStatus: ['Status', 'status'],
+    modemRfChannel: ['RF channels', 'rf'],
+    modemDsSpectrum: ['Spectrum', 'spectrum'],
+    modemUsPreEq: ['Upstream pre-EQ', 'atdma', 'ofdma'],
+    modemOfdmMer: ['RxMER', 'mer'],
+    modemOfdmConst: ['Constellation', 'constellation'],
+    modemFirmware: ['Firmware', 'firmware'],
+  };
+  const labels = { status: 'Status', rf: 'RF channels', spectrum: 'Spectrum', atdma: 'ATDMA',
+    ofdma: 'OFDMA', mer: 'RxMER', constellation: 'Constellation', firmware: 'Firmware' };
+  let session;
+
+  function select(id) {
+    if (session?.id !== id) {
+      session?.controller.abort();
+      session = { id, controller: new AbortController(), records: {}, offset: 0 };
+      window.usPreEqState = undefined;
     }
-    const table = getElement(tableId);
-    if (table && !silent) {
-      // Bootstrap 5 placeholder-based skeleton for a quick, lightweight loading state
-      const tbody = table.tBodies[0] || table.appendChild(document.createElement('tbody'));
-      tbody.innerHTML = '';
-      for (let i = 0; i < 5; i++) {
-        const tr = document.createElement('tr');
-        const th = document.createElement('th');
-        const td = document.createElement('td');
-        th.innerHTML = '<span class="placeholder-glow"><span class="placeholder col-6"></span></span>';
-        td.innerHTML = '<span class="placeholder-glow"><span class="placeholder col-8"></span></span>';
-        tr.appendChild(th); tr.appendChild(td); tbody.appendChild(tr);
-      }
-    } else if (table) {
-      table.innerHTML = '';
-    }
-    return window.api.getStatus(modemId)
-      .then((data) => {
-        if (table && isCurrent()) window.dom.setTableRows(table, statusRows(data, statusSet));
-        return data;
-      })
-      .catch((err) => {
-        // aborted: rethrow without an error in the table, so no caller goes on to capture after a cancel
-        if (window.api && typeof window.api.isAbort === 'function' && window.api.isAbort(err)) throw err;
-        if (!silent && table && isCurrent()) renderError(table, errorMessage, err);
-        throw err;
-      });
+    return session;
   }
 
-  // Wrap handlers so every modem form does validation + URL updates consistently.
-  function createSubmitHandler(handler, opts = {}) {
-    const {
-      inputId = 'modemId',
-      alertMessage = 'Please enter a valid Modem ID.',
-      updateUrl = true,
-    } = opts;
-
-    function normalizeModemId(value) {
-      // Do not alter input; backend accepts multiple formats
-      return String(value || '').trim();
-    }
-
-    return function onSubmit(event) {
-      if (event) event.preventDefault();
-      const input = document.getElementById(inputId);
-      let modemId = input ? input.value.trim() : '';
-      const normalized = normalizeModemId(modemId);
-      // No input mutation to avoid triggering additional reloads
-      modemId = normalized;
-      if (!modemId) {
-        window.alert(alertMessage);
+  function measure(key, request, refresh) {
+    const { records, id, controller } = session;
+    if (records[key] && (!refresh || records[key].pending)) return records[key];
+    const record = records[key] ??= {};
+    record.error = '';
+    record.started = Date.now();
+    const finish = activity.start(labels[key], /^[a-z0-9._:-]+$/i.test(id) ? id : 'Invalid modem ID');
+    record.pending = request(id, controller.signal).then(data => {
+      const rows = data.channels || data.atdma_pre_eq_data || data.ofdma_pre_eq_data || [];
+      const failures = rows.filter(r => r.error);
+      const issues = failures.map(r => (r.ifindex ? 'Interface ' + r.ifindex : 'Channel ' + (r.analysis?.channel_id ?? '?')) + ' — ' + r.error);
+      if (data.warning || data.unavailable) issues.push(data.warning || data.unavailable);
+      if (failures.length && failures.length === rows.length) {
+        record.error = issues.join(' · ');
+        if (!record.data) record.failedRows = data;
+        finish('Failed', issues);
         return;
       }
-      if (window.api && typeof window.api.bumpScope === 'function') {
-        // Cancel any in-flight requests for this page before issuing a new fetch
-        window.api.bumpScope();
+      if (data.unavailable && record.data && !record.data.unavailable && key !== 'firmware') {
+        record.error = data.unavailable;
+        finish('Warning', issues);
+        return;
       }
-      const before = window.location.hash;
-      if (updateUrl && typeof window.updateUrlWithModemID === 'function') {
-        window.updateUrlWithModemID(modemId);
+      if (key === 'atdma' || key === 'ofdma') {
+        const summary = preeq.summaryRows(key === 'atdma' ? data : null, key === 'ofdma' ? data : null);
+        for (const row of summary) if (row.warning) issues.push(row.label + ' — ' + row.warning);
       }
-      // A changed URL re-renders the page and auto-fetches it (hashchange); fetching here too would capture twice.
-      if (window.location.hash !== before) return;
-      handler(modemId, { event, input });
+      record.data = data;
+      record.failedRows = null;
+      record.time = Date.now();
+      record.warning = issues.join(' · ');
+      finish(issues.length ? 'Warning' : 'Success', issues);
+    }).catch(err => {
+      record.error = api.isAbort(err) ? 'Request cancelled' : err.message;
+      finish(api.isAbort(err) ? 'Warning' : 'Failed', [record.error], err);
+    }).finally(() => {
+      record.pending = null;
+      indicators();
+    });
+    indicators();
+    return record;
+  }
+
+  function indicators() {
+    if (!session) return;
+    for (const link of document.querySelectorAll('#diagnostics a')) {
+      const [name, ...keys] = pages[link.dataset.page];
+      const records = keys.map(k => session.records[k]).filter(Boolean);
+      const times = records.map(r => r.time).filter(Boolean);
+      const running = records.some(r => r.pending);
+      const failed = records.some(r => r.error);
+      const old = Date.now() - Math.min(...times) > 60000;
+      const state = running ? 'In progress' : failed ? 'Failed' : !times.length ? 'No result' : old ? 'Older than 60 seconds' : 'Within 60 seconds';
+      const dot = link.lastChild;
+      dot.className = running ? 'spinner-border spinner-border-sm ms-1'
+        : failed || times.length ? 'result-dot bg-' + (failed ? 'danger' : old ? 'warning' : 'success') : '';
+      link.title = name + ' — ' + state;
+      link.setAttribute('aria-label', link.title);
+    }
+  }
+
+  function href(page, id) {
+    return '#/modem/' + (id ? encodeURIComponent(id) + '/' : '') + PAGE_SLUGS[page];
+  }
+
+  function open(page, config, id, auto, submission) {
+    const form = getElement('modemForm');
+    const selectOffset = getElement('modulationOffset');
+    const upstream = page === 'modemUsPreEq';
+    const [, ...keys] = pages[page];
+    const nav = getElement('diagnostics');
+    const state = session;
+    form.onsubmit = event => {
+      event.preventDefault();
+      const next = getElement('modemId').value.trim();
+      if (!next) return getElement('modemId').focus();
+      if (next !== id) {
+        history.pushState(null, '', href(page, next));
+        renderPage(page, next, true, { offset: Number(selectOffset?.value || 0) });
+      } else {
+        if (upstream && location.hash.endsWith('?manual')) history.replaceState(null, '', location.hash.split('?')[0]);
+        load(true);
+      }
     };
+    if (!id) return;
+    for (const [key, [name]] of Object.entries(pages)) {
+      const link = dom.el('a', { className: 'btn btn-sm btn-outline-secondary', text: name,
+        attrs: { href: href(key, id), 'data-page': key } });
+      if (key === page) {
+        link.classList.add('active');
+        link.setAttribute('aria-current', 'page');
+      }
+      link.append(dom.el('span', { attrs: { 'aria-hidden': true } }));
+      nav.append(link);
+    }
+    if (selectOffset) {
+      state.offset = submission?.offset ?? state.offset;
+      selectOffset.value = state.offset;
+      selectOffset.onchange = () => { state.offset = Number(selectOffset.value); };
+    }
+    const copy = dom.el('button', { className: 'btn btn-sm btn-outline-primary ms-auto', text: 'Copy summary' });
+    if (!['modemFirmware', 'modemDsSpectrum'].includes(page)) nav.append(copy);
+    copy.onclick = () => dom.copyButton(copy, summary(page, state, keys));
+    const refresh = getElement('UsPreEqOfdmaRefresh');
+    if (upstream) {
+      initUsPreEq(state);
+      refresh.onclick = () => load(true, ['ofdma']);
+    }
+    const requests = {
+      status: api.getStatus, rf: api.getRfChannel, spectrum: api.getSpectrum,
+      atdma: api.getAtdmaPreEq, ofdma: api.getOfdmaPreEq, mer: api.getOfdmMer,
+      constellation: (id, signal) => api.getOfdmConst(id, state.offset, signal),
+      firmware: api.getAvailableFW,
+    };
+    const displayed = [...new Set(['status', ...keys])];
+    const rendered = {};
+    function paint() {
+      if (!form.isConnected) return;
+      const lines = getElement('retrievals');
+      lines.replaceChildren();
+      let redrawUpstream = false;
+      for (const key of displayed) {
+        const r = state.records[key];
+        if (!r) continue;
+        const line = dom.el('div');
+        if (r.pending) line.append(dom.spinner(key === 'ofdma' ? 'Capturing OFDMA on modem' : 'Retrieving ' + labels[key], r.started));
+        else line.append(labels[key]);
+        if (r.error) line.append(dom.el('span', { className: 'text-danger', text: ' — ' + r.error }));
+        if (r.time) {
+          line.append((r.pending || r.error ? ' · Showing previous result from ' : ' · Retrieved ') + dom.clock(r.time));
+          if (r.warning && !upstream && !selectOffset) line.append(dom.el('span', { className: 'text-warning-emphasis', text: ' · ' + r.warning }));
+        }
+        lines.append(line);
+        const data = r.data || r.failedRows;
+        if (!data || rendered[key] === data) continue;
+        rendered[key] = data;
+        if (key === 'status') {
+          const fields = page === 'modemStatus' || page === 'modemFirmware' ? FIELD_SETS.detailed : FIELD_SETS.basic;
+          dom.setTableRows(getElement(config.statusTableId), fields.map(f => [f.label, data[f.key] ?? '—']));
+        } else if (upstream) {
+          usPreEqState[key] = data;
+          setUsPreEqLine(key, usPreEqTypeLine(labels[key], data));
+          redrawUpstream = true;
+        } else if (key === 'rf') renderRf(data);
+        else if (key === 'spectrum') renderSpectrum(data);
+        else if (key === 'mer') renderRxMer(data);
+        else if (key === 'constellation') renderOfdmConstellationCharts(data);
+        else if (key === 'firmware') renderFirmware(data);
+      }
+      if (redrawUpstream) drawUsPreEq();
+      const busy = keys.some(k => state.records[k]?.pending);
+      form.querySelector('[type=submit]').disabled = busy;
+      if (selectOffset) selectOffset.disabled = getElement('modemId').disabled = busy;
+      if (refresh) refresh.disabled = !state.records.ofdma || !!state.records.ofdma.pending;
+      copy.disabled = !displayed.some(k => state.records[k]?.time || state.records[k]?.error);
+      indicators();
+    }
+
+    function load(force, targets = displayed) {
+      // Only a status-page refresh replaces the shared status reading.
+      for (const key of targets) measure(key, requests[key], force && keys.includes(key));
+      paint();
+      for (const key of targets) state.records[key].pending?.then(paint);
+    }
+
+    const initial = displayed.filter(key => state.records[key] || (auto && (!selectOffset || key === 'status')));
+    load(!!submission, submission ? displayed : initial);
   }
 
-  // Convenience helper to wire submit handlers on the rendered page.
-  function attachForm(formId, handler, opts = {}) {
-    if (typeof handler !== 'function') return null;
-    const form = document.getElementById(formId);
-    if (!form) return null;
-    const listener = createSubmitHandler(handler, opts);
-    form.addEventListener('submit', listener);
-    return listener;
+  function summary(page, state, keys) {
+    const lines = [pages[page][0] + ' — ' + state.id, '— means unavailable'];
+    for (const key of new Set(['status', ...keys])) {
+      const r = state.records[key];
+      if (!r) continue;
+      lines.push(labels[key] + (r.time ? ' retrieved ' + dom.stamp(r.time) : ''));
+      if (r.pending) lines.push('Request in progress');
+      if (r.error) lines.push('Failed — ' + r.error);
+      if (r.warning) lines.push(r.warning);
+      if (key === 'mer') for (const { data } of r.data?.channels || []) {
+        if (data) lines.push('Channel ' + data.channel_id + ' · mean RxMER ' + preeq.fmt2(data.ofdm_rxmer_mean_db) +
+          ' dB · 5th percentile ' + preeq.fmt2(data.ofdm_rxmer_percentile_5_db) + ' dB · ' +
+          data.ofdm_rxmer_points.length + '/' + data.ofdm_rxmer_data_length + ' measurable tones');
+      }
+    }
+    for (const table of document.querySelectorAll('#contentSection table')) {
+      if (table.closest('[data-detail-for]')) continue;
+      if (table.caption) lines.push(table.caption.textContent);
+      for (const row of table.rows) {
+        if (row.dataset.detailFor) continue;
+        const cells = Array.from(row.cells, cell => cell.textContent.trim() || '—');
+        if (table.closest('#UsPreEqSummary')) cells.shift();
+        lines.push(cells.join('\t'));
+      }
+    }
+    for (const title of document.querySelectorAll('#OfdmConstellationChartContainer .card-header')) lines.push(title.textContent);
+    return lines.join('\n');
   }
 
-  window.modemUi = {
-    statusRows,
-    createSubmitHandler,
-    attachForm,
-    loadStatus,
-    showSpinner,
-    ensureCanvas,
-    releaseCharts,
-    releaseTooltips,
-    renderError,
-  };
+  window.modemUi = { pages, href, select, measure, open, indicators, ensureCanvas, releaseCharts, releaseTooltips };
 })();

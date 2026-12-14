@@ -1,36 +1,6 @@
-// modemDsSpectrum.js
-// Fetches modem downstream spectrum data and renders the status table plus chart.
-
-// Fetch modem status, load spectrum data, and render the downstream chart.
-function fetchModemDsSpectrum(modemId) {
-    const chartContainerId = "dsSpectrumChartContainer";
-    modemUi.showSpinner(chartContainerId);
-    modemUi.loadStatus(modemId, { tableId: "dsSpectrumStatusTable" })
-        .then(() => {
-            return api.getSpectrum(modemId)
-                .then((spectrumData) => {
-                    const combinedSpectrumData = [];
-                    (spectrumData.spectrum_analysis_data || []).forEach((analysis) => {
-                        if (Array.isArray(analysis.spectrum_data)) {
-                            combinedSpectrumData.push(...analysis.spectrum_data);
-                        }
-                    });
-                    modemUi.ensureCanvas(chartContainerId, "dsSpectrumChart");
-                    createSpectrumChart({
-                        modem_id: spectrumData.modem_id,
-                        spectrum_data: combinedSpectrumData,
-                    });
-                })
-                .catch((error) => {
-                    if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-                    console.error('Error fetching DS Spectrum data:', error);
-                    modemUi.renderError(chartContainerId, 'Error fetching DS Spectrum data. Please try again.', error);
-                });
-        })
-        .catch((error) => {
-            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-            modemUi.renderError(chartContainerId, 'Could not read modem status.', error);
-        });
+function renderSpectrum(data) {
+    modemUi.ensureCanvas('dsSpectrumChartContainer', 'dsSpectrumChart');
+    createSpectrumChart(data.spectrum_analysis_data.flatMap(row => row.spectrum_data));
 }
 
 // Draw the DS spectrum chart using the shared chart helpers.
@@ -41,7 +11,7 @@ function createSpectrumChart(data) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const points = (data.spectrum_data || []).map(point => ({ x: point.mhz, y: point.dbmv }));
+    const points = data.map(point => ({ x: point.mhz, y: point.dbmv }));
     const gradient = window.charts.createVerticalGradient(ctx, [
         { offset: 0, color: 'rgba(75, 192, 192, 0.01)' },
         { offset: 0.5, color: 'rgba(75, 192, 192, 0.1)' },

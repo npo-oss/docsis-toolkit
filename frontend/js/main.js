@@ -4,16 +4,8 @@
 document.addEventListener("DOMContentLoaded", () => {
     migrateSearchToHash();
     initializePageFromUrl();
-    Object.entries(NAV_LINKS).forEach(([linkId, pageKey]) => {
-        const link = document.getElementById(linkId);
-        if (link) {
-            link.addEventListener("click", (e) => {
-                e.preventDefault();
-                navigateToPage(pageKey);
-            });
-        }
-    });
     watchStartupStatus();
+    setInterval(modemUi.indicators, 5000);
 });
 
 // Show a banner while the backend's first collection pass runs. When it finishes,
@@ -27,6 +19,7 @@ function watchStartupStatus() {
             .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
             .then((status) => {
                 if (status.state === "starting") {
+                    if (!wasStarting) banner.replaceChildren(dom.spinner('Collecting initial CMTS inventory. The modem tree may be incomplete.'));
                     wasStarting = true;
                     banner.classList.remove("d-none");
                     setTimeout(poll, 3000);
@@ -44,29 +37,13 @@ function watchStartupStatus() {
 // Function to initialize the page based on URL parameters
 const DEFAULT_PAGE = "cmtsModemTree";
 
-const NAV_LINKS = {
-    modemStatusLink: "modemStatus",
-    modemDsSpectrumLink: "modemDsSpectrum",
-    modemOfdmaPreEqLink: "modemOfdmaPreEq",
-    modemAtdmaPreEqLink: "modemAtdmaPreEq",
-    modemUsPreEqLink: "modemUsPreEq",
-    modemOfdmConstLink: "modemOfdmConst",
-    modemOfdmMerLink: "modemOfdmMer",
-    modemRfChannelLink: "modemRfChannel",
-    modemFirmwareLink: "modemFirmware",
-    cmtsModemTreeLink: "cmtsModemTree",
-    cmtsRolloffExplorerLink: "cmtsRolloffExplorer",
-};
-
 // Pretty route slug mapping for human-readable hash paths
 const PAGE_SLUGS = {
     modemStatus: 'status',
     modemFirmware: 'firmware',
     modemRfChannel: 'rf-channels',
     modemDsSpectrum: 'ds-spectrum',
-    modemAtdmaPreEq: 'atdma-preeq',
     modemUsPreEq: 'us-preeq',
-    modemOfdmaPreEq: 'ofdma-preeq',
     modemOfdmConst: 'ofdm-constellation',
     modemOfdmMer: 'ofdm-mer',
     cmtsModemTree: 'cmts-tree',
@@ -75,21 +52,21 @@ const PAGE_SLUGS = {
 
 const SLUG_TO_PAGE = Object.fromEntries(Object.entries(PAGE_SLUGS).map(([k,v]) => [v,k]));
 
-function preEqPage(type) {
+function preEqPage() {
     return createStandardPage({
-        title: `${type} Pre Eq Analyzer`,
-        buttonText: `Fetch ${type} PreEq`,
+        title: `Upstream Pre-EQ Analyzer`,
+        buttonText: `Fetch ATDMA & capture OFDMA`,
         statusTableId: "UsPreEqStatusTable",
         afterTable: `
         <div class="mt-4 small">
             <div id="UsPreEqAtdmaLine"></div>
             <div class="d-flex align-items-center gap-2 mt-1">
                 <div id="UsPreEqOfdmaLine"></div>
-                <button type="button" id="UsPreEqOfdmaRefresh" class="btn btn-sm btn-outline-secondary" disabled ${type === "Upstream" ? "" : "hidden"}
+                <button type="button" id="UsPreEqOfdmaRefresh" class="btn btn-sm btn-outline-secondary" disabled
                     title="Capture OFDMA pre-EQ again (writes to the modem and waits for the upload)">Capture OFDMA</button>
             </div>
         </div>
-        <div id="UsPreEqSummary" data-type="${type}" class="table-responsive mt-3"></div>
+        <div id="UsPreEqSummary" class="table-responsive mt-3"></div>
         <div class="d-flex justify-content-end align-items-center gap-2 mt-3">
             <label for="levelRefSelect" class="small text-muted mb-0">Level reference</label>
             <select id="levelRefSelect" class="form-select form-select-sm w-auto">
@@ -120,8 +97,8 @@ function preEqPage(type) {
                     title="OFDMA pre-EQ phase. Processed: the constant delay removed and unwrapped separately across each run of valid subcarriers. Raw: as reported, wrapped to ±π. Group delay is the more readable form of the phase."></div>
             </div>
             <div id="UsPreEqPaneGd" class="pt-3" role="tabpanel" aria-labelledby="UsPreEqPaneGdTab" tabindex="0" hidden>
-                <p class="small text-muted mb-2" ${type === "OFDMA" ? "hidden" : ""}>ATDMA band-edge filtering can increase group delay ripple even without reflections.</p>
-                <p class="small text-muted mb-2" ${type === "ATDMA" ? "hidden" : ""}>OFDMA delay wraps at ±10 µs for 50 kHz spacing and ±20 µs for 25 kHz spacing. For example, at 50 kHz a 15 µs delay appears as −5 µs.</p>
+                <p class="small text-muted mb-2">ATDMA band-edge filtering can increase group delay ripple even without reflections.</p>
+                <p class="small text-muted mb-2">OFDMA delay wraps at ±10 µs for 50 kHz spacing and ±20 µs for 25 kHz spacing. For example, at 50 kHz a 15 µs delay appears as −5 µs.</p>
                 <div class="chart-container" id="UsPreEqGdContainer" hidden
                     title="Group delay at the midpoint between adjacent bins, relative to each channel’s mean (CM-OSSI D.4.4). The tooltip also shows the delay before subtracting the mean."></div>
                 <div class="chart-container mt-3" id="UsPreEqGdRippleContainer" hidden
@@ -172,7 +149,6 @@ function preEqPage(type) {
         </div>
         `,
         script: "/js/modemUsPreEq.js",
-        submitHandler: "fetchModemUsPreEq",
     });
 }
 
@@ -181,27 +157,17 @@ const PAGE_CONFIG = {
         title: "Modem Status",
         buttonText: "Fetch Status",
         statusTableId: "modemStatusTable",
-        script: "/js/modemStatus.js",
-        submitHandler: "fetchModemStatus",
-        autoFetchHandler: "fetchModemStatus",
-        formId: "modemForm",
     }),
     modemDsSpectrum: createStandardPage({
         title: "DS Spectrum Analyzer",
         buttonText: "Fetch Spectrum",
         statusTableId: "dsSpectrumStatusTable",
         afterTable: `
-        <div class="mt-5 chart-container" id="dsSpectrumChartContainer">
-            <canvas id="dsSpectrumChart"></canvas>
-        </div>
+        <div class="mt-3 chart-container" id="dsSpectrumChartContainer" hidden></div>
         `,
         script: "/js/modemDsSpectrum.js",
-        submitHandler: "fetchModemDsSpectrum",
-        autoFetchHandler: "fetchModemDsSpectrum",
     }),
-    modemOfdmaPreEq: preEqPage("OFDMA"),
-    modemAtdmaPreEq: preEqPage("ATDMA"),
-    modemUsPreEq: preEqPage("Upstream"),
+    modemUsPreEq: preEqPage(),
     modemOfdmConst: createStandardPage({
         title: "Downstream OFDM Constellation Analyzer",
         buttonText: "Capture constellation",
@@ -217,19 +183,15 @@ const PAGE_CONFIG = {
         <div id="OfdmConstellationChartContainer" class="d-flex flex-wrap gap-2"></div>
         `,
         script: "/js/modemOfdmConstellation.js",
-        submitHandler: "fetchModemOfdmConstellation",
-        autoFetchHandler: null,
     }),
     modemOfdmMer: createStandardPage({
         title: "OFDM MER Analyzer",
         buttonText: "Fetch MER Data",
         statusTableId: "ofdmMerStatusTable",
         afterTable: `
-        <div class="mt-5 chart-container" id="ofdmMerChartContainer"></div>
+        <div class="mt-5 chart-container" id="ofdmMerChartContainer" hidden></div>
         `,
         script: "/js/modemOfdmMer.js",
-        submitHandler: "fetchModemOfdmMer",
-        autoFetchHandler: "fetchModemOfdmMer",
     }),
     modemRfChannel: createStandardPage({
         title: "RF Channel Viewer",
@@ -252,8 +214,6 @@ const PAGE_CONFIG = {
         </div>
         `,
         script: "/js/modemRfChannel.js",
-        submitHandler: "fetchModemRfChannel",
-        autoFetchHandler: "fetchModemRfChannel",
     }),
     cmtsRolloffExplorer: {
         script: "/js/cmtsRolloffExplorer.js",
@@ -403,30 +363,12 @@ const PAGE_CONFIG = {
             }
         },
     },
-    modemFirmware: {
-        formId: "modemFirmwareForm",
-        inputId: "modemId",
+    modemFirmware: createStandardPage({
+        title: "Modem Firmware",
+        buttonText: "Fetch firmware catalogue",
+        statusTableId: "modemStatusTable",
         script: "/js/modemFirmware.js",
-        submitHandler: "fetchFirmwareAndStatus",
-        autoFetchHandler: "fetchFirmwareAndStatus",
-        render: () => `
-        <h1>Modem Firmware</h1>
-        <p class="text-muted">Lists firmware recommendations from the <code>modem-firmware</code> catalogue.</p>
-        <form id="modemFirmwareForm" class="d-flex flex-wrap align-items-center">
-            <div class="input-group mb-3" style="width: 100%;">
-                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID">
-                <button type="submit" class="btn btn-primary">Fetch</button>
-                <button type="button" id="copyLinkButton" class="btn btn-outline-secondary" title="Copy link">
-                    <i class="bi bi-link-45deg" aria-hidden="true"></i>
-                    <span class="visually-hidden">Copy link</span>
-                </button>
-            </div>
-        </form>
-        <div id="modemStatusSection" class="mt-3">
-            <table id="modemStatusTable" class="table table-bordered table-sm">
-                <tbody></tbody>
-            </table>
-        </div>
+        afterTable: `
         <div id="firmwareSection" class="mt-3" style="display: none;">
             <h2>Available Firmware</h2>
             <table id="firmwareTable" class="table table-bordered table-sm">
@@ -441,7 +383,7 @@ const PAGE_CONFIG = {
             </table>
         </div>
         `,
-    },
+    }),
     cmtsModemTree: {
         script: "/js/cmtsModemTree.js",
         render: () => `
@@ -480,51 +422,24 @@ const PAGE_CONFIG = {
 };
 
 function createStandardPage(options) {
-    const {
-        title,
-        buttonText,
-        placeholder = "Enter modem ID",
-        statusTableId,
-        beforeTable = "",
-        afterTable = options.extraContent || "",
-        formId = "modemForm",
-        inputId = "modemId",
-        script,
-        submitHandler,
-        autoFetchHandler = submitHandler,
-    } = options;
-
     return {
-        formId,
-        inputId,
-        script,
-        submitHandler,
-        autoFetchHandler,
-        render: () => standardPageMarkup({
-            title,
-            buttonText,
-            placeholder,
-            statusTableId,
-            beforeTable,
-            afterTable,
-            formId,
-            inputId,
-        }),
+        ...options,
+        render: () => standardPageMarkup(options),
     };
 }
 
-function standardPageMarkup({ title, buttonText, placeholder, statusTableId, beforeTable, afterTable, formId, inputId }) {
+function standardPageMarkup({ title, buttonText, statusTableId, beforeTable = "", afterTable = "" }) {
     const statusTableMarkup = statusTableId ? `
-        <div class="mt-5">
+        <div class="mt-3">
             <table id="${statusTableId}" class="table table-bordered table-sm"></table>
         </div>
     ` : "";
 
     return `
         <h1>${title}</h1>
-        <form id="${formId}" class="d-flex flex-wrap align-items-center">
+        <form id="modemForm" class="d-flex flex-wrap align-items-center">
             <div class="input-group mb-3" style="width: 100%;">
-                <input type="text" id="${inputId}" class="form-control" placeholder="${placeholder}">
+                <input type="text" id="modemId" class="form-control" placeholder="Enter modem ID" aria-label="Modem ID">
                 <button type="submit" class="btn btn-primary">${buttonText}</button>
                 <button type="button" id="copyLinkButton" class="btn btn-outline-secondary" title="Copy link">
                     <i class="bi bi-link-45deg" aria-hidden="true"></i>
@@ -532,6 +447,8 @@ function standardPageMarkup({ title, buttonText, placeholder, statusTableId, bef
                 </button>
             </div>
         </form>
+        <nav id="diagnostics" class="d-flex flex-wrap gap-1" aria-label="Modem diagnostics"></nav>
+        <div id="retrievals" class="small mt-2" aria-live="polite"></div>
         ${beforeTable}
         ${statusTableMarkup}
         ${afterTable}
@@ -556,8 +473,13 @@ function migrateSearchToHash() {
 
 function initializePageFromUrl() {
     const { page, modemID, autoFetch } = parseLocation();
+    if (['modemAtdmaPreEq', 'modemOfdmaPreEq', 'atdma-preeq', 'ofdma-preeq'].includes(page)) {
+        const prefix = modemID ? encodeURIComponent(modemID) + '/' : '';
+        history.replaceState(null, '', '#/modem/' + prefix + 'us-preeq?manual');
+        renderPage('modemUsPreEq', modemID, false);
+        return;
+    }
     renderPage(page, modemID, autoFetch);
-    setActiveNav(page);
 }
 
 function parseLocation() {
@@ -578,14 +500,16 @@ function parseLocation() {
         // /modem/<id>/<slug> or /modem/<slug>
         if (parts[0] === 'modem') {
             if (parts.length === 3) {
-                const modemID = decodeURIComponent(parts[1] || '');
+                let modemID;
+                try { modemID = decodeURIComponent(parts[1]); }
+                catch { modemID = ''; }
                 const slug = parts[2];
-                const page = SLUG_TO_PAGE[slug] || DEFAULT_PAGE;
-                return { page, modemID, autoFetch: Boolean(modemID) };
+                const page = SLUG_TO_PAGE[slug] || slug;
+                return { page, modemID, autoFetch: !!modemID && !raw.endsWith('?manual') };
             }
             if (parts.length === 2) {
                 const slug = parts[1];
-                const page = SLUG_TO_PAGE[slug] || DEFAULT_PAGE;
+                const page = SLUG_TO_PAGE[slug] || slug;
                 return { page, modemID: '', autoFetch: false };
             }
         }
@@ -603,13 +527,18 @@ function parseLocation() {
 
 let renderGeneration = 0;
 
-function renderPage(pageKey, modemID, autoFetch) {
+function renderPage(pageKey, modemID, autoFetch, submission) {
+    window.disconnectPreEq?.();
+    window.disconnectPreEq = null;
+    window.cmtsRolloffDispose?.();
+    if (modemID) modemUi.select(modemID);
     const generation = ++renderGeneration;
-    const config = PAGE_CONFIG[pageKey] || PAGE_CONFIG[DEFAULT_PAGE];
+    if (!Object.hasOwn(PAGE_CONFIG, pageKey)) pageKey = DEFAULT_PAGE;
+    const config = PAGE_CONFIG[pageKey];
     const contentSection = document.getElementById("contentSection");
     if (!contentSection) return;
 
-    // Cancel all pending requests from previous page and create a fresh scope
+    // CMTS requests belong to the page. Modem requests belong to the selected modem.
     if (window.api && typeof window.api.setScope === 'function') {
         window.api.setScope(`page:${generation}`);
     }
@@ -620,17 +549,21 @@ function renderPage(pageKey, modemID, autoFetch) {
         window.modemUi.releaseTooltips(contentSection);
     }
     contentSection.innerHTML = html;
+    for (const key of Object.keys(PAGE_CONFIG)) {
+        const link = document.getElementById(key + 'Link');
+        link.classList.toggle('active', key === pageKey);
+        if (key.startsWith('modem')) link.href = modemUi.href(key, modemID);
+    }
 
-    const inputId = config.inputId || "modemId";
     if (modemID) {
-        const input = document.getElementById(inputId);
+        const input = document.getElementById("modemId");
         if (input) input.value = modemID;
     }
 
     const afterLoad = () => {
         if (generation !== renderGeneration) return; // the script arrived after the user moved on
         attachPageHandlers(config);
-        maybeAutoFetch(config, modemID, autoFetch);
+        if (config.statusTableId) modemUi.open(pageKey, config, modemID, autoFetch, submission);
     };
 
     if (config.script) {
@@ -641,53 +574,21 @@ function renderPage(pageKey, modemID, autoFetch) {
 }
 
 function attachPageHandlers(config) {
-    if (config.submitHandler && window.modemUi) {
-        const handler = window[config.submitHandler];
-        if (typeof handler === "function") {
-            window.modemUi.attachForm(
-                config.formId || "modemForm",
-                handler,
-                { inputId: config.inputId || "modemId", updateUrl: config.autoFetchHandler !== null }
-            );
-        } else {
-            console.warn(`Handler ${config.submitHandler} not found.`);
-        }
-    }
     // Copy deep link button
     const copyBtn = document.getElementById('copyLinkButton');
     if (copyBtn && window.dom && typeof window.dom.copyToClipboard === 'function') {
         copyBtn.addEventListener('click', () => {
             const url = `${window.location.origin}${window.location.pathname}${window.location.hash}`;
-            window.dom.copyToClipboard(url);
+            window.dom.copyToClipboard(url).catch(() => { copyBtn.title = 'Copy failed'; });
         });
     }
     // Autofocus the input when present (no normalization to avoid extra reloads)
-    const inputId = config.inputId || 'modemId';
-    const input = document.getElementById(inputId);
+    const input = document.getElementById('modemId');
     if (input) {
-        setTimeout(() => { try { input.focus(); } catch (_) { } }, 0);
+        input.focus();
     }
     if (typeof config.afterScript === "function") {
         config.afterScript();
-    }
-}
-
-function navigateToPage(page) {
-    const slug = PAGE_SLUGS[page] || 'status';
-    const current = parseLocation();
-    const id = current.modemID ? encodeURIComponent(current.modemID) : '';
-    if (page === 'cmtsModemTree') {
-        window.location.hash = '#/cmts/tree';
-        return;
-    }
-    if (page === 'cmtsRolloffExplorer') {
-        window.location.hash = '#/cmts/rolloff';
-        return;
-    }
-    if (id) {
-        window.location.hash = `#/modem/${id}/${slug}`;
-    } else {
-        window.location.hash = `#/modem/${slug}`;
     }
 }
 
@@ -715,22 +616,9 @@ function assetUrl(url) {
 function loadScript(url, callback) {
     const script = document.createElement("script");
     script.src = assetUrl(url);
-    script.onload = callback;
+    script.onload = () => { script.remove(); callback(); };
     document.body.appendChild(script);
 }
-
-function updateUrlWithModemID(modemId) {
-    const current = parseLocation();
-    const page = current.page || DEFAULT_PAGE;
-    const slug = PAGE_SLUGS[page] || 'status';
-    if (page === 'cmtsModemTree') {
-        window.location.hash = '#/cmts/tree';
-        return;
-    }
-    const id = encodeURIComponent(modemId || '');
-    window.location.hash = id ? `#/modem/${id}/${slug}` : `#/modem/${slug}`;
-}
-
 
 // Manage browser back/forward navigation
 window.addEventListener("hashchange", () => {
@@ -740,43 +628,4 @@ window.addEventListener("hashchange", () => {
 function parseAutoFetch(value) {
     if (!value) return false;
     return value === "1" || value === "true";
-}
-
-function maybeAutoFetch(config, modemID, autoFetch) {
-    if (!autoFetch || !modemID || config.autoFetchHandler === null) return;
-    const handlerName = config.autoFetchHandler || config.submitHandler;
-    if (!handlerName) return;
-    const handler = window[handlerName];
-    if (typeof handler === "function") {
-        handler(modemID);
-    } else {
-        console.warn(`Auto-fetch handler ${handlerName} not found.`);
-    }
-}
-
-function navigateToModemPage(pageKey, modemId, { autoFetch = false } = {}) {
-    if (!pageKey) return;
-    const slug = PAGE_SLUGS[pageKey] || 'status';
-    const id = modemId ? encodeURIComponent(modemId) : '';
-    if (id) {
-        window.location.hash = `#/modem/${id}/${slug}`;
-    } else {
-        window.location.hash = `#/modem/${slug}`;
-    }
-}
-
-window.navigateToModemPage = navigateToModemPage;
-
-function setActiveNav(pageKey) {
-    const allIds = Object.keys(NAV_LINKS).concat('cmtsModemTreeLink');
-    allIds.forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.classList.remove('active');
-    });
-    const targetId = Object.entries(NAV_LINKS).find(([id, key]) => key === pageKey)?.[0]
-        || (pageKey === 'cmtsModemTree' ? 'cmtsModemTreeLink' : null);
-    if (targetId) {
-        const el = document.getElementById(targetId);
-        if (el) el.classList.add('active');
-    }
 }

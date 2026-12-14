@@ -1,54 +1,15 @@
-function fetchFirmwareAndStatus(modemId) {
-    const firmwareTable = document.getElementById("firmwareTable");
-    const firmwareTableBody = firmwareTable ? firmwareTable.querySelector("tbody") : null;
-    const firmwareSection = document.getElementById("firmwareSection");
-    if (!firmwareTableBody) return;
-
-    firmwareTableBody.innerHTML = "";
-    if (firmwareSection) firmwareSection.style.display = "block";
-    modemUi.renderError(firmwareTable, 'Loading available firmware…');
-
-    const statusFields = [
-        { key: 'modem_id', label: 'Modem ID' },
-        { key: 'cm_mac', label: 'CM MAC' },
-        { key: 'sys_descr', label: 'System description' },
-        { key: 'cmts_hostname', label: 'CMTS' },
-        { key: 'cmts_md_name', label: 'Mac-Domain Interface' },
-        { key: 'cmts_us_name', label: 'US Channel' },
-        { key: 'model', label: 'CM Model' },
-        { key: 'docs_dev_serial_number', label: 'Serial' },
-        { key: 'docs_dev_sw_current_vers', label: 'Current Firmware' },
-        { key: 'docs_dev_sw_admin_status', label: 'SW Admin' },
-        { key: 'docs_dev_sw_oper_status', label: 'SW Status' },
-    ];
-
-    modemUi.loadStatus(modemId, { tableId: "modemStatusTable", statusSet: statusFields, silent: true })
-        .catch(err => {
-            if (window.api && window.api.isAbort && window.api.isAbort(err)) return;
-            console.error("Error fetching modem status:", err);
-        });
-
-    api.getAvailableFW(modemId)
-        .then(fwData => {
-            const firmwareList = Array.isArray(fwData.available_firmware) ? fwData.available_firmware : [];
-            firmwareTableBody.innerHTML = '';
-
-            if (firmwareList.length === 0) {
-                modemUi.renderError(firmwareTable, 'No firmware versions available for this modem.');
-                return;
-            }
-
-            firmwareList.forEach(fw => {
-                const row = document.createElement("tr");
-                for (const value of [fw.version, fw.filename, fw.comment]) {
-                    row.insertCell().textContent = value;
-                }
-                firmwareTableBody.appendChild(row);
-            });
-        })
-        .catch(err => {
-            if (window.api && window.api.isAbort && window.api.isAbort(err)) return;
-            console.error("Error fetching firmware:", err);
-            modemUi.renderError(firmwareTable, 'Error fetching firmware list. Please try again.', err);
-        });
+function renderFirmware(data) {
+    const table = document.getElementById('firmwareTable');
+    const body = table.tBodies[0];
+    document.getElementById('firmwareSection').style.display = 'block';
+    body.replaceChildren();
+    if (!data.available_firmware.length) {
+        const cell = body.insertRow().insertCell();
+        cell.colSpan = 3;
+        cell.textContent = 'No firmware versions available for this modem.';
+    }
+    for (const fw of data.available_firmware) {
+        const row = body.insertRow();
+        for (const value of [fw.version, fw.filename, fw.comment]) row.insertCell().textContent = value;
+    }
 }

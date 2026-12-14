@@ -84,16 +84,11 @@
     if (el) el.textContent = text || '';
   }
 
-  function setLoading(containerId, isLoading, message) {
-    const container = $(containerId);
-    if (!container) return;
-    if (isLoading) {
-      if (window.modemUi && typeof window.modemUi.showSpinner === 'function') {
-        window.modemUi.showSpinner(containerId, message);
-      } else {
-        container.innerHTML = `<div class="text-center py-3">${message || 'Loading…'}</div>`;
-      }
-    }
+  function releasePlots() {
+    window.removeEventListener('resize', mainResizeHandler);
+    window.removeEventListener('resize', normResizeHandler);
+    for (const plot of [uMainRef, uNormRef, uRangerRef]) plot?.destroy();
+    uMainRef = uNormRef = uRangerRef = null;
   }
 
   function clearChart(containerId) {
@@ -1030,8 +1025,7 @@
 
   function renderFromState() {
     if (!state.fulfilled || state.fulfilled.length === 0) return; // nothing fetched yet
-    clearChart('rolloffChartContainer');
-    clearChart('rolloffChart2Container');
+    releasePlots();
     const built = buildDatasetsFromFulfilled(state.fulfilled);
     if (!built.main.length) {
       $("rolloffChartContainer").innerHTML = `<div class="text-danger">${built.message || 'No data'}</div>`;
@@ -1052,7 +1046,9 @@
     const seq = ++state.populateSeq;
     els.cmtsSel.innerHTML = '';
     els.domainSel.innerHTML = '';
-    const data = await window.api.getCmtsModemTreeSummary();
+    const loading = window.dom.spinner('Loading domains');
+    $('rolloffSummary').replaceChildren(loading);
+    const data = await api.getCmtsModemTreeSummary().finally(() => loading.remove());
     if (seq !== state.populateSeq) return; // a newer population started; discard
     const list = Array.isArray(data?.cmts) ? data.cmts : [];
     list.forEach((cmts, i) => {
@@ -1099,22 +1095,14 @@
     const domain = $("rolloffDomainSelect")?.value || '';
     if (!hostname || !domain) return;
     const setup = readSetupInputs();
+    const finish = activity.start('Bulk spectrum', hostname + ' / ' + domain);
+    const loading = window.dom.spinner('Collecting spectra');
+    $('rolloffSummary').replaceChildren(loading);
+    releasePlots();
+    state.fulfilled = [];
     clearChart('rolloffRangerContainer');
     clearChart('rolloffChartContainer');
     clearChart('rolloffChart2Container');
-    // preset container heights so skeletons match final layout
-    try { $('rolloffRangerContainer').style.height = '100px'; } catch (_) {}
-    try { $('rolloffChartContainer').style.height = '300px'; } catch (_) {}
-    try { $('rolloffChart2Container').style.height = '300px'; } catch (_) {}
-    // show loading skeletons/spinners in all three containers
-    if (window.modemUi && typeof window.modemUi.showSpinner === 'function') {
-      window.modemUi.showSpinner('rolloffRangerContainer');
-      window.modemUi.showSpinner('rolloffChartContainer');
-      window.modemUi.showSpinner('rolloffChart2Container');
-    } else {
-      setLoading('rolloffChartContainer', true, 'Collecting spectra…');
-    }
-
     try {
       try { await ensureUPlot(); } catch (_) {}
       const tree = await window.api.getCmtsDomainModems(hostname, domain);
@@ -1122,6 +1110,7 @@
       const dom = cmts && Array.isArray(cmts.domains) ? cmts.domains[0] : null;
       const modems = dom && Array.isArray(dom.modems) ? dom.modems : [];
       if (!modems.length) {
+        finish('Warning', ['No modems in selected domain']);
         $("rolloffChartContainer").innerHTML = '<div class="text-muted">No modems in selected domain.</div>';
         return;
       }
@@ -1157,7 +1146,8 @@
       ['offline', 'unresolved', 'busy', 'duplicate', 'timeout', 'failed'].forEach((r) => {
         if (reasons[r]) summary.push(`${reasons[r]} ${r === 'timeout' ? 'timed out' : r}`);
       });
-      setSummary(summary.join(' · '));
+      finish(!fulfilled.length ? 'Failed' : errors.length ? 'Warning' : 'Success', [summary.join(' · ')]);
+      setSummary(summary.join(' · ') + ' · Retrieved ' + window.dom.clock(Date.now()));
       clearChart('rolloffChartContainer');
       clearChart('rolloffChart2Container');
       if (!fulfilled.length) {
@@ -1170,19 +1160,27 @@
       state.fulfilled = fulfilled;
       renderFromState();
     } catch (err) {
+      finish(api.isAbort(err) ? 'Warning' : 'Failed', [err.message], err);
       if (window.api.isAbort(err)) return;
       console.error('rolloff fetch failed', err);
-      $("rolloffChartContainer").innerHTML = '<div class="text-danger">Failed to fetch data.</div>';
+      $('rolloffChartContainer').replaceChildren(window.dom.alert('danger', err.message));
+    } finally {
+      loading.remove();
     }
   }
 
   function init() {
+    window.cmtsRolloffDispose = () => {
+      releasePlots();
+      state.fulfilled = [];
+      window.cmtsRolloffDispose = null;
+    };
     const refresh = $("rolloffRefresh");
     const fetchBtn = $("rolloffFetch");
     const redrawBtn = $("rolloffRedraw");
     if (refresh) {
       if (els._refreshClick) refresh.removeEventListener('click', els._refreshClick);
-      els._refreshClick = () => { if (window.api && window.api.bumpScope) window.api.bumpScope(); populateSelectors().catch(console.error); };
+      els._refreshClick = () => { if (window.api && window.api.bumpScope) window.api.bumpScope(); activity.track("Refresh domains", "", populateSelectors).catch(err => setSummary(err.message)); };
       refresh.addEventListener('click', els._refreshClick);
     }
     if (fetchBtn) {
@@ -1236,7 +1234,7 @@
       if (state.desiredDomain && els.domainSel && [...els.domainSel.options].some(o => o.value === state.desiredDomain)) {
         els.domainSel.value = state.desiredDomain;
       }
-    }).catch(console.error);
+    }).catch(err => { if (!api.isAbort(err)) setSummary(err.message); });
 
     // Wire change listeners to persist settings in URL
     const selectorIds = ['rolloffCmtsSelect','rolloffDomainSelect'];

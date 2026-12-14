@@ -1,36 +1,8 @@
-// modemOfdmMer.js
-// Renders downstream OFDM MER charts alongside modem status details.
-
-// Load modem status, fetch MER data, and render the combined chart view.
-function fetchModemOfdmMer(modemId) {
-    const chartContainerId = "ofdmMerChartContainer";
-    modemUi.showSpinner(chartContainerId);
-    modemUi.loadStatus(modemId, { tableId: "ofdmMerStatusTable" })
-        .then(() => {
-            return api.getOfdmMer(modemId)
-                .then((ofdmMerData) => {
-                    const rows = ofdmMerData.channels;
-                    const errors = rows.filter(r => r.error).map(r => `Interface ${r.ifindex}: ${r.error}`);
-                    if (ofdmMerData.unavailable) errors.push(ofdmMerData.unavailable);
-                    const channels = rows.filter(r => r.data).map(r => r.data);
-                    if (!channels.length) {
-                        modemUi.renderError(chartContainerId, errors.join(' · '));
-                        return;
-                    }
-                    modemUi.ensureCanvas(chartContainerId, 'ofdmMerChart');
-                    createOfdmMerChart('ofdmMerChart', channels);
-                    if (errors.length) document.getElementById(chartContainerId).prepend(errors.join(' · '));
-                })
-                .catch((error) => {
-                    if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-                    console.error('Error fetching OFDM MER data:', error);
-                    modemUi.renderError(chartContainerId, 'Error fetching OFDM MER data. Please try again.', error);
-                });
-        })
-        .catch((error) => {
-            if (window.api && window.api.isAbort && window.api.isAbort(error)) return;
-            modemUi.renderError(chartContainerId, 'Could not read modem status.', error);
-        });
+function renderRxMer(data) {
+    const channels = data.channels.filter(row => row.data).map(row => row.data);
+    if (!channels.length) return;
+    modemUi.ensureCanvas('ofdmMerChartContainer', 'ofdmMerChart');
+    createOfdmMerChart('ofdmMerChart', channels);
 }
 
 // Create a single OFDM MER chart with all channels represented.

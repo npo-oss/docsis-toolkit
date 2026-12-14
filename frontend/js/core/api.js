@@ -32,7 +32,7 @@
   };
 
   api.isAbort = function isAbort(err) {
-    return err && (err.name === 'AbortError' || String(err.message || '').toLowerCase().includes('abort'));
+    return err?.name === 'AbortError';
   };
 
   async function request(url, options = {}) {
@@ -53,6 +53,7 @@
       const error = new Error(issue?.message || `HTTP ${res.status}`);
       error.status = res.status;
       error.code = issue?.code;
+      error.field = issue?.field;
       throw error;
     }
     // Some endpoints might return empty
@@ -70,25 +71,14 @@
     });
   }
 
-  api.getStatus = id => request(modem(id, 'status'));
-  api.getSpectrum = (id, options) => capture(id, 'spectrum', options);
-  api.getAtdmaPreEq = id => request(modem(id, 'atdma-preeq'));
-  api.getOfdmConst = (id, offset) => capture(id, 'ofdm-constellation', { modulation_order_offset: offset });
-  api.getOfdmMer = id => capture(id, 'ofdm-rxmer');
-  api.getRfChannel = id => request(modem(id, 'rf-channels'));
-  api.getAvailableFW = id => request(modem(id, 'firmware'));
-
-  // A page change cannot cancel an upload on the modem. Reuse its request
-  // on resubmit and release it as soon as the capture settles.
-  const captures = new Map();
-  api.getOfdmaPreEq = (id) => {
-    if (!captures.has(id)) {
-      const signal = new AbortController().signal;
-      captures.set(id, capture(id, 'ofdma-preeq', {}, signal)
-        .finally(() => captures.delete(id)));
-    }
-    return captures.get(id);
-  };
+  api.getStatus = (id, signal) => request(modem(id, 'status'), { signal });
+  api.getSpectrum = (id, signal) => capture(id, 'spectrum', {}, signal);
+  api.getAtdmaPreEq = (id, signal) => request(modem(id, 'atdma-preeq'), { signal });
+  api.getOfdmaPreEq = (id, signal) => capture(id, 'ofdma-preeq', {}, signal);
+  api.getOfdmConst = (id, offset, signal) => capture(id, 'ofdm-constellation', { modulation_order_offset: offset }, signal);
+  api.getOfdmMer = (id, signal) => capture(id, 'ofdm-rxmer', {}, signal);
+  api.getRfChannel = (id, signal) => request(modem(id, 'rf-channels'), { signal });
+  api.getAvailableFW = (id, signal) => request(modem(id, 'firmware'), { signal });
 
   api.getCmtsModemTreeSummary = () => request('/api/v1/cmts/modem-tree');
   api.getCmtsDomainModems = (cmts, domain) =>

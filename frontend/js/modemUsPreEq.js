@@ -1,49 +1,24 @@
 var usPreEqState;
 
-function fetchModemUsPreEq(modemId) {
-    const page = document.getElementById('UsPreEqSummary');
-    const type = page.dataset.type;
-    const st = {
-        expanded: [],
-        atdmaPending: type !== 'OFDMA', ofdmaPending: false,
-        echoFloor: window.preeq.ECHO_FLOOR_DB, echoGroup: true,
+function initUsPreEq(session) {
+    const st = usPreEqState = session.upstream ??= {
+        expanded: [], echoFloor: preeq.ECHO_FLOOR_DB, echoGroup: true,
     };
-    usPreEqState = st;
-    const current = () => st === usPreEqState && page.isConnected;
-    modemUi.loadStatus(modemId, { tableId: 'UsPreEqStatusTable', isCurrent: current }).catch(() => {});
-    window.preeq.bindLevelRefSelect('levelRefSelect', () => { renderUsPreEqSummary(); drawUsPreEqLevel(); });
-    const button = document.getElementById('UsPreEqOfdmaRefresh');
-    button.onclick = () => load('ofdma');
-    button.disabled = false;
-    document.getElementById('UsPreEqRawPhase').onchange = drawUsPreEqPhase;
-
-    async function load(kind) {
-        const ofdma = kind === 'ofdma';
-        const label = kind.toUpperCase();
-        if (ofdma) {
-            button.disabled = st.ofdmaPending = true;
-            st.ofdma = null;
+    preeq.bindLevelRefSelect('levelRefSelect', () => { renderUsPreEqSummary(); drawUsPreEqLevel(); });
+    const raw = document.getElementById('UsPreEqRawPhase');
+    const panes = document.getElementById('UsPreEqPanes');
+    const resize = () => {
+        if (panes.clientWidth && st.width !== panes.clientWidth) {
+            st.width = panes.clientWidth;
+            st.paneHeight = 0;
+            panes.style.minHeight = '';
         }
-        setUsPreEqLine(kind, { text: label + (ofdma ? ': capturing (writes to modem)…' : ': loading…'), pending: true });
-        drawUsPreEq();
-        try {
-            const data = await (ofdma ? api.getOfdmaPreEq(modemId) : api.getAtdmaPreEq(modemId));
-            if (!current()) return;
-            st[kind] = data;
-            setUsPreEqLine(kind, usPreEqTypeLine(label, data));
-        } catch (error) {
-            if (current() && !api.isAbort(error)) setUsPreEqLine(kind, { text: label + ': ' + error.message, cls: 'text-danger' });
-        } finally {
-            if (current()) {
-                if (ofdma) button.disabled = st.ofdmaPending = false;
-                else st.atdmaPending = false;
-                drawUsPreEq();
-            }
-        }
-    }
-
-    if (st.atdmaPending) load('atdma');
-    if (type !== 'ATDMA') load('ofdma');
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(panes);
+    window.disconnectPreEq = () => observer.disconnect();
+    raw.checked = !!st.raw;
+    raw.onchange = () => { st.raw = raw.checked; drawUsPreEqPhase(); };
 }
 
 function usPreEqChannels(kind, data) {
@@ -62,7 +37,7 @@ function usPreEqTypeLine(kind, data) {
     if (failed.length === n) {
         return { text: `${kind}: ${n === 1 ? 'the channel' : `all ${n} channels`} failed: ${failed[0].error}`, cls: 'text-danger' };
     }
-    return { text: `${kind}: ${n} ${word}${failed.length ? `, ${failed.length} failed` : ''}`, cls: failed.length ? 'text-warning' : '' };
+    return { text: `${kind}: ${n} ${word}${failed.length ? `, ${failed.length} failed` : ''}`, cls: failed.length ? 'text-warning-emphasis' : '' };
 }
 
 function setUsPreEqLine(kind, line) {
@@ -70,11 +45,6 @@ function setUsPreEqLine(kind, line) {
     if (!el) return; // page left
     el.className = line.cls || '';
     el.textContent = line.text;
-    if (line.pending && window.dom && typeof window.dom.spinner === 'function') {
-        const sp = window.dom.spinner({ small: true });
-        if (sp.classList) sp.classList.add('ms-2');
-        el.appendChild(sp);
-    }
 }
 
 function drawUsPreEq() {
@@ -86,12 +56,6 @@ function drawUsPreEq() {
 }
 
 function usPreEqChartIdle(container) {
-    const st = usPreEqState;
-    if (st.atdmaPending || st.ofdmaPending) { // nothing to draw yet, but no outdated curve either
-        container.hidden = false;
-        modemUi.showSpinner(container);
-        return;
-    }
     modemUi.releaseCharts(container);
     container.innerHTML = '';
     container.hidden = true;
@@ -183,6 +147,7 @@ function renderUsPreEqSummary() {
             btn.onclick = () => { // toggled in place: the button keeps focus
                 const nowOpen = dr.hidden;
                 dr.hidden = !nowOpen;
+                if (nowOpen) box.scrollLeft = 0;
                 btn.setAttribute('aria-expanded', String(nowOpen));
                 btn.textContent = nowOpen ? '▾' : '▸';
                 st.expanded = nowOpen ? st.expanded.concat(r.key) : st.expanded.filter((k) => k !== r.key);
@@ -246,10 +211,13 @@ function renderUsPreEqTabs() {
     const frame = document.getElementById('UsPreEqDetails');
     const nav = document.getElementById('UsPreEqTabs');
     if (!frame || !nav) return; // page left
+    // Keep room for the tallest pane visited at this width so a short pane cannot clamp the scroll position.
+    const panes = document.getElementById('UsPreEqPanes');
+    panes.style.minHeight = Math.max(panes.offsetHeight, st.paneHeight || 0) + 'px';
     const tabs = usPreEqTabs();
     const ok = tabs.filter((t) => t.eligible());
     if (!ok.some((t) => t.key === st.tab)) st.tab = ok.length ? ok[0].key : null; // keep the selection while it has data
-    const select = (t) => { st.tab = t.key; renderUsPreEqTabs(); const b = document.getElementById(`${t.pane}Tab`); if (b && b.focus) b.focus(); };
+    const select = (t) => { st.tab = t.key; renderUsPreEqTabs(); const b = document.getElementById(`${t.pane}Tab`); if (b && b.focus) b.focus({ preventScroll: true }); };
     const focused = document.activeElement && nav.contains && nav.contains(document.activeElement) ? document.activeElement.id : null;
     nav.innerHTML = '';
     tabs.forEach((t) => {
@@ -280,15 +248,19 @@ function renderUsPreEqTabs() {
         };
         li.appendChild(b);
         nav.appendChild(li);
-        if (focused === b.id && b.focus) b.focus(); // a response arriving rebuilds the buttons: keep the keyboard focus
+        if (focused === b.id && b.focus) b.focus({ preventScroll: true }); // a response arriving rebuilds the buttons: keep the keyboard focus
     });
     frame.hidden = !st.tab;
     const t = tabs.find((x) => x.key === st.tab);
     if (focused && !document.getElementById(focused) && t) { // the focused tab is gone: the focus goes to the selection
         const b = document.getElementById(`${t.pane}Tab`);
-        if (b && b.focus) b.focus();
+        if (b && b.focus) b.focus({ preventScroll: true });
     }
-    if (t) t.draw();
+    if (t) {
+        t.draw();
+        st.paneHeight = panes.offsetHeight;
+        panes.style.minHeight = st.paneHeight + 'px';
+    }
 }
 
 // Datasets of one per-channel series, both types, styled and named as in the overlays.
@@ -362,7 +334,7 @@ function usPreEqDetailOptions(yTitle, unit, y, { decimals = 2, label = null } = 
 }
 
 // One detail chart: symmetric axis from its own finite values (at least minSpan, rounded up to step; no clamping),
-// container hidden when empty (a spinner stays while something is pending).
+// container hidden when empty.
 function drawUsPreEqSeriesChart(id, canvasId, datasets, { yTitle, unit, minSpan, step, decimals, label }) {
     const box = document.getElementById(id);
     if (!box) return;
@@ -393,7 +365,6 @@ function drawUsPreEqGdTab() {
     const datasets = usPreEqSeriesDatasets(usPreEqGdPairs, (ch) => ({ gdMean: ch.analysis.group_delay.mean_ns }));
     const label = (tt) => (tt.raw.y == null ? `${tt.dataset.label}: —`
         : `${tt.dataset.label}: ${f3(tt.raw.y)} ns (before centering ${f3(tt.raw.y + tt.dataset.gdMean)} ns, channel mean ${f3(tt.dataset.gdMean)} ns)`);
-    // at least ±50 ns in 50 ns steps, as the ATDMA page's GD ripple chart
     drawUsPreEqSeriesChart('UsPreEqGdContainer', 'UsPreEqGdChart', datasets,
         { yTitle: 'Group delay relative to channel mean (ns)', unit: 'ns', minSpan: 50, step: 50, label });
     drawUsPreEqSeriesChart('UsPreEqGdRippleContainer', 'UsPreEqGdRippleChart', usPreEqSeriesDatasets(usPreEqGdRipplePairs),
@@ -593,8 +564,6 @@ function drawUsPreEqEchoTab() {
     const notes = [];
     if (cut.length) notes.push(`Only the ${P.ECHO_TOP} strongest per channel are listed (${cut.join('; ')}).`);
     if (items.some((x) => x.peaks > 1)) notes.push('Grouped peaks span a range of delays and may represent distributed energy or multiple reflections.');
-    if (st.atdmaPending) notes.push('ATDMA pre-EQ is still loading.');
-    if (st.ofdmaPending) notes.push('OFDMA pre-EQ is still loading.');
     notes.push('Near-main OFDMA peaks can be a spread main response (dispersion) rather than a reflection.');
     notes.forEach((t) => add('p', 'small text-muted mt-2 mb-0', t));
 }

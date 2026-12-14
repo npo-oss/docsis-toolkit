@@ -1,27 +1,7 @@
-async function fetchModemOfdmConstellation(modemId) {
+function renderOfdmConstellationCharts(result) {
     const container = document.getElementById('OfdmConstellationChartContainer');
-    const select = document.getElementById('modulationOffset');
-    if (!container || select.disabled) return;
-    const offset = Number(select.value);
-    const controls = [select, ...document.querySelectorAll('#modemForm input, #modemForm button[type=submit]')];
-    controls.forEach(el => { el.disabled = true; });
-    history.replaceState(null, '', `#/modem/${encodeURIComponent(modemId)}/ofdm-constellation`);
-    modemUi.showSpinner(container);
-    try {
-        await modemUi.loadStatus(modemId, { tableId: 'OfdmConstellationStatusTable' });
-        if (!container.isConnected) return;
-        const result = await api.getOfdmConst(modemId, offset);
-        if (!container.isConnected) return;
-        container.replaceChildren();
-        renderOfdmConstellationCharts(container, result);
-    } catch (error) {
-        if (!api.isAbort(error)) modemUi.renderError(container, 'Constellation capture failed.', error);
-    } finally {
-        controls.forEach(el => { el.disabled = false; });
-    }
-}
-
-function renderOfdmConstellationCharts(container, result) {
+    modemUi.releaseCharts(container);
+    container.replaceChildren();
     if (!result.channels.length) {
         container.textContent = result.unavailable || 'No eligible OFDM channel.';
         return;
@@ -45,7 +25,7 @@ function renderOfdmConstellationCharts(container, result) {
             return;
         }
         const order = names[data.modulation_order] || `Unknown order (${data.modulation_order})`;
-        title.textContent += ` · Channel ${data.ds_channel_id} · ${order}`;
+        title.textContent += ` · Channel ${data.ds_channel_id} · ${order} · ${data.constellation_points.length} sample${data.constellation_points.length === 1 ? '' : 's'}`;
         const canvas = document.createElement('canvas');
         card.append(canvas);
         renderConstellationChart(canvas, data.constellation_points.map(p => ({ x: p.real, y: p.imag })));
