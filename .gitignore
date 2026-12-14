@@ -10,3 +10,4 @@
 *.db*
 *.tar*
 web.yml
+/dist/

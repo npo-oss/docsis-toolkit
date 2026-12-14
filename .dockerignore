@@ -29,3 +29,6 @@ internal/db/queries.sql.go
 !frontend/js/*.js
 !frontend/js/core/
 !frontend/js/core/*.js
+!makefile
+!pnm/
+!pnm/.gitkeep
