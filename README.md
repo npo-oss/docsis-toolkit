@@ -1,271 +1,43 @@
 # DOCSIS Toolkit
 
-DOCSIS Toolkit is a self-hosted web UI and REST API for troubleshooting DOCSIS cable plants. It polls your CMTSs over SNMP to build a modem inventory. It reads live RF data from cable modems and triggers Proactive Network Maintenance (PNM) captures such as spectrum, MER, constellation and pre-equalization. Results are shown as interactive charts.
+Inspect a modem’s live RF channels, compare upstream pre-equalization and look for downstream rolloff across a MAC domain. The Go service collects CMTS inventory in SQLite and serves a browser UI, JSON API and Prometheus metrics.
 
-It ships as a single Go binary with an embedded SQLite database and Prometheus metrics.
+Designed for DOCSIS 3.0 and newer networks with limited 2.0 support. Some measurements depend on DOCSIS 3.1 PNM and modem firmware.
 
-![Rolloff Explorer, downstream spectrum, OFDM MER and OFDMA pre-equalization](docs/screenshots/overview.png)
+**Run on a trusted management network.** The default listener has no authentication. A client can choose reachable addresses and initiate SNMP writes for captures. Limit network access and protect the whole application before connecting devices.
 
-More in the [screenshots](docs/screenshots.md).
+## First run
 
-> **Scope:** DOCSIS Toolkit is a tool for a trusted management network. The API has no authentication by default, accepts operator-supplied modem addresses, and can send SNMP SET requests to start captures. Read [Security](#security) before you deploy it.
+Download the Linux archive for your CPU and SHA256SUMS from [Releases](https://github.com/npo-oss/docsis-toolkit/releases). From the directory containing both files, substitute the actual archive name.
 
-## Features
+```sh
+set -e
+archive=docsis-toolkit-v1.0.0-linux-amd64.tar.gz
+grep -F "  ./$archive" SHA256SUMS | sha256sum --check -
+tar -xzf "$archive"
+cd "${archive%.tar.gz}"
+cp -n config.yaml.example config.yaml
+./docsis-toolkit --version
+./docsis-toolkit --web.listen-address=127.0.0.1:8080
+```
 
-| Area | What you get |
+Open [localhost:8080](http://127.0.0.1:8080). The example starts with an empty inventory. Keep the frontend beside the binary and the working directory writable. Review the [configuration guide](docs/configuration.md) before entering SNMP credentials.
+
+## Operator guides
+
+| Task | Guide |
 | --- | --- |
-| **CMTS** | Modem tree per CMTS and MAC domain, registration counts, and a Rolloff Explorer that runs bulk downstream spectrum captures across a MAC domain. |
-| **Modem status** | sysDescr, software version, serial number, registration state, and last-known CMTS and MAC domain location. |
-| **RF channels** | Downstream and upstream channel power, SNR, modulation and lock status. |
-| **PNM captures** | Downstream spectrum analyzer, OFDM MER, OFDM constellation, OFDMA and ATDMA upstream pre-equalization (with group delay and amplitude ripple). |
-| **Operations** | Prometheus `/metrics`, optional TLS and basic auth through [exporter-toolkit](https://github.com/prometheus/exporter-toolkit). |
+| Install from an archive, source or GHCR | [Installation](docs/installation.md) |
+| Connect a CMTS, configure uploads and protect the listener | [Configuration](docs/configuration.md) |
+| Inspect a modem and compare captures | [Using the toolkit](docs/usage.md) · [Screenshots](docs/screenshots.md) |
+| Interpret plots, units and limitations | [Diagnostics](docs/diagnostics.md) |
+| Call every v1 endpoint with curl | [API](docs/api.md) |
+| Monitor collection and troubleshoot | [Operations](docs/backend.md) |
+| Build, test and prepare releases | [Contributing](CONTRIBUTING.md) |
 
-## Quick start
+See the [changelog](CHANGELOG.md) for migration from development builds. The [online repository](https://github.com/npo-oss/docsis-toolkit) contains the full guides and screenshots.
 
-All options below start the UI with an empty CMTS list, so you can look around before you connect real devices.
-
-### Option A: Docker
-
-```bash
-git clone https://github.com/npo-oss/docsis-toolkit.git && cd docsis-toolkit
-cp config.yaml.example config.yaml
-docker build -t docsis-toolkit .
-docker run --rm \
-  -p 127.0.0.1:8080:8080 \
-  -v "$PWD/config.yaml:/opt/config.yaml:ro" \
-  -v docsis-toolkit-data:/data \
-  docsis-toolkit
-```
-
-Open <http://127.0.0.1:8080>.
-
-- `/data` holds the SQLite database and, for the `local` TFTP method, the `pnm/` capture directory. A bind-mounted directory must be writable by UID/GID `65532`.
-- With the `internal` TFTP method, also publish the TFTP port: `-p 69:69/udp`.
-- Match the container port to `docsis-toolkit.http-port` in your config.
-
-### Option B: Release binary
-
-Download a Linux archive (amd64 or arm64) from [Releases](https://github.com/npo-oss/docsis-toolkit/releases): a tagged version, or `latest` for the newest build from `main`. The binary is statically linked and runs on any Linux distribution.
-
-```bash
-tar -xzf docsis-toolkit-<version>-linux-amd64.tar.gz && cd docsis-toolkit-<version>-linux-amd64
-cp config.yaml.example config.yaml
-./docsis-toolkit -c config.yaml -f frontend
-```
-
-The UI is at <http://localhost:8080>; the database is created in the working directory. With the `internal` TFTP method the binary needs permission to bind UDP port 69.
-
-### Option C: Build from source
-
-Requirements:
-
-- Go 1.27.5 or newer, with CGO enabled and a C compiler (for the SQLite driver).
-- [sqlc](https://sqlc.dev) v1.30.0 (generates the database code).
-
-```bash
-go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
-export PATH="$(go env GOPATH)/bin:$PATH"
-
-make build                                   # runs sqlc generate, then go build
-cp config.yaml.example config.yaml
-./docsis-toolkit -c config.yaml -f frontend
-```
-
-Open <http://localhost:8080>. The database (`docsis-toolkit.db` plus WAL files) is created in the working directory, which must be writable.
-
-## Connecting your network
-
-Edit `config.yaml`. A minimal working setup looks like this:
-
-```yaml
-docsis-toolkit:
-  http-port: 8080
-  serve-frontend: true
-  tftp-server: 192.0.2.10          # address the modems upload PNM files to
-  tftp-method: "internal"          # internal | local | http, see below
-  cmts-discovery-interval: 60      # seconds between CMTS polls
-  cmts-discovery-cleanup-hours: 10 # forget modems not seen for this long
-  cm-mac-discovery-method: "db"    # how a MAC address is resolved to a modem IP: db | dns
-  nameservers: []
-
-default:                           # SNMP profile used for cable modems
-  snmp_version: "2c"
-  read_community: "modem-read"
-  write_community: "modem-write"
-
-cmts:                              # one entry per CMTS, keyed by lowercase hostname
-  cmts1.example.com:
-    snmp_version: "3"
-    security_level: "authPriv"
-    username: "snmp_user"
-    auth_protocol: "SHA"
-    auth_password: "change-me"
-    priv_protocol: "AES"
-    priv_password: "change-me"
-```
-
-SNMPv3 is supported (`security_level`: `authPriv` by default, `authNoPriv` or `noAuthNoPriv`; protocols SHA/AES by default, MD5/DES optional) but untested: the maintainer's network is SNMPv2c only. It should work; reports either way are welcome.
-
-Restart the toolkit. The UI is available immediately while the collector polls each CMTS in the background. A banner shows until the first pass finishes, and `GET /api/v1/status` reports `starting` until then and `ready` afterwards. Inventory from earlier runs stays available in the meantime.
-
-### Looking up modems
-
-Every modem page accepts an IP address, hostname or MAC address.
-
-- `cm-mac-discovery-method: db` resolves MACs from the inventory the CMTS collector builds. This is the recommended mode.
-- `cm-mac-discovery-method: dns` turns a MAC into a hostname using `cm-mac-discovery-dns` (`dns-prefix`, `dns-suffix`, `dns-mac-format`) and resolves it through `nameservers`.
-
-### Receiving PNM files
-
-Captures make the modem upload a file to `tftp-server`. Choose how the toolkit gets that file:
-
-| `tftp-method` | Use when | Behaviour |
-| --- | --- | --- |
-| `internal` | The toolkit should receive uploads itself | Runs a TFTP server on UDP port 69. It accepts only the filenames of pending captures (32 MiB limit). |
-| `local` | Another TFTP server writes into a directory the toolkit can read | Reads the file from `./pnm/` in the working directory (`/data/pnm` in Docker). |
-| `http` | Your TFTP server also serves its files over HTTP | Downloads the file from `http://<tftp-server>/<filename>`. |
-
-Spectrum captures over SNMP do not need TFTP. Send `{"force_tftp":true}` in the JSON body to request a file-based capture instead.
-
-### Firmware catalogue (optional)
-
-```yaml
-modem-firmware:
-  - model: "EXAMPLE-CM1"
-    current: "1.2.3"
-    firmwares:
-      - version: "1.2.3"
-        filename: "example-cm1-1.2.3.bin"
-        upgrade-path: "current"   # "current" or the exact version a modem must be running
-        avaliable: true           # key spelling is intentional for config compatibility
-        comment: "Recommended"
-```
-
-The model and current version are parsed from the modem's `sysDescr` (`<<MODEL: …; SW_REV: …>>`).
-
-
-The full field reference is in [docs/backend.md](docs/backend.md#configuration-reference).
-
-## Command-line flags
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `-c` | `config.yaml` | Configuration file. |
-| `-f` | `./frontend` | Frontend directory. Set `serve-frontend: false` to run API-only. |
-| `--web.listen-address` | | Listen address, for example `127.0.0.1:8080`. Overrides `http-port`. |
-| `--web.config` | | [exporter-toolkit web config](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md) for TLS and basic auth. See `web-config.example.yml`. |
-| `--web.config-metrics-only` | `false` | Apply `--web.config` to `/metrics` only, on a separate listener (default port 9090). The UI and API stay on plain HTTP. |
-| `--web.read-timeout` | `30s` | HTTP server read timeout. |
-| `--web.write-timeout` | `5m` | HTTP server write timeout. Keep it longer than your slowest PNM capture. |
-| `--licenses` | | Print the licenses of docsis-toolkit, the Go standard library and every compiled-in module, then exit. |
-
-Set `debug: true` in the config or `DEBUG=true` in the environment for verbose logging.
-
-## Using the API
-
-Use `/api/v1` for JSON diagnostics. GET reads data. POST starts a capture and waits for its result. Send capture options as JSON.
-
-```bash
-# Modem status by MAC, IP or hostname
-curl -s http://localhost:8080/api/v1/modems/AA:BB:CC:DD:EE:FF/status
-
-# Downstream RF channels
-curl -s http://localhost:8080/api/v1/modems/192.0.2.50/rf-channels
-
-# Spectrum capture with custom range
-curl -s http://localhost:8080/api/v1/modems/192.0.2.50/captures/spectrum \
-  --json '{"setup":{"first_segment_center_frequency_hz":258000000,"last_segment_center_frequency_hz":858000000}}'
-
-# CMTS inventory
-curl -s http://localhost:8080/api/v1/cmts
-curl -s "http://localhost:8080/api/v1/cmts/modem-tree?cmts=cmts1.example.com"
-```
-
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/v1/modems/{id}/status` | Modem status and CMTS location |
-| `GET /api/v1/modems/{id}/location` | CMTS, MAC domain and upstream the modem is registered on, looked up live on the CMTSs |
-| `GET /api/v1/modems/{id}/rf-channels` | Downstream and upstream channel data |
-| `POST /api/v1/modems/{id}/captures/spectrum` | Downstream spectrum capture |
-| `POST /api/v1/modems/{id}/captures/ofdm-rxmer` | OFDM downstream MER (PNM) |
-| `POST /api/v1/modems/{id}/captures/ofdm-constellation` | OFDM constellation (PNM) |
-| `POST /api/v1/modems/{id}/captures/ofdma-preeq` | OFDMA upstream pre-EQ (PNM) |
-| `GET /api/v1/modems/{id}/atdma-preeq` | ATDMA upstream pre-EQ (SNMP) |
-| `GET /api/v1/modems/{id}/firmware` | Firmware recommendations |
-| `POST /api/v1/modems/bulk/captures/spectrum` | Spectrum captures with JSON `modems`, optional `timeout_s` and `concurrency`. Inspect both `results` and `errors`. |
-| `GET /api/v1/cmts` | Configured CMTSs |
-| `GET /api/v1/cmts/modem-tree` | Modems by CMTS and MAC domain (`?cmts=`, `&domain=`) |
-| `GET /api/v1/cmts/{hostname}/status` | CMTS uptime and registration counts |
-| `GET /api/v1/cmts/{hostname}/mac-domains` | MAC domains with modem counts |
-| `GET /api/v1/status` | `starting` until the first collection pass ends, then `ready` (always HTTP 200) |
-| `GET /metrics` | Prometheus metrics |
-
-Parameters, response shapes and metric names are documented in [docs/backend.md](docs/backend.md).
-
-## Tested hardware
-
-Tested by the maintainer over SNMPv2c.
-
-**CMTS**
-- Cisco uBR10k, PRE4 (MC20x20)
-- Harmonic cOS Cloud-Native v3.18+
-
-**Cable modems** (DOCSIS 3.0 to 4.0)
-
-| Vendor | Models |
-| --- | --- |
-| AVM | FRITZ!Box 6360, 6430, 6490, 6590, 6591, 6660, 6670, 6690, 6690 Pro |
-| Arris / CommScope | TG3442S, TG3442DE, TG6441, TG6442, TM822S, TM3402B, CM3500B, TG2492-85 |
-| Technicolor / Vantiva | TC4400-EU, CGA4233, CGA4236, CGA437A, CGA2121, TC7200.20, TC7200.U, TC7230, some older Thomson models |
-| Sagemcom | F@st 3893e, 3896, 3897, 3994 (DOCSIS 4.0) |
-| Compal | CH7465LG, CH7467CE, CH7485e |
-| Axing | CMO 1-01 (not tested thoroughly) |
-
-Broadcom- and MaxLinear-based modems generally work. **Known issue:** downstream spectrum capture fails on newer Puma 7 based DOCSIS 3.1 devices, including all DOCSIS 3.1 FRITZ!Box models and Arris DOCSIS 3.1 models, after a change in the Puma 7 SDK. Apart from that, no major compatibility issues are known.
-
-## Security
-
-- Run the toolkit only on a trusted management network and limit access to authorized operators.
-- Any client that reaches the API can make the toolkit query a modem address of its choice. PNM endpoints send SNMP SET requests to start captures.
-- The API rejects requests a browser sends on behalf of another website (based on the `Sec-Fetch-Site` header), so links or images on other pages cannot trigger captures. Non-browser clients such as `curl` are not affected.
-- Use `--web.config` for TLS and basic auth, or put the toolkit behind an authenticating reverse proxy.
-- Keep `config.yaml` private, because it contains SNMP credentials.
-
-### Known limitations
-
-- OFDMA impulse and echo estimates can include sidelobes from excluded subcarriers. Profile changes and exclusion bands still need field validation.
-- ATDMA pre-EQ is analysed only while the modem reports `docsIfUpChannelPreEqEnable` as true, because the coefficients are only valid then. A channel with pre-EQ disabled, or a modem that does not implement the object, shows an error for that channel instead of curves.
-- Firmware installation is not implemented; see [Firmware catalogue](#firmware-catalogue-optional).
-- SNMPv3 and the Puma 7 spectrum issue are described in [Connecting your network](#connecting-your-network) and [Tested hardware](#tested-hardware).
-
-## Development
-
-```bash
-make generate   # regenerate internal/db from schema.sql and queries.sql (sqlc)
-make test       # generate + go test ./... + frontend tests (needs Node.js 20+)
-make build      # generate + build ./docsis-toolkit
-make sec        # gosec + govulncheck (install both first)
-make release    # static Linux binary as used for release archives (needs a static libc)
-go fmt ./...
-```
-
-| Path | Contents |
-| --- | --- |
-| `cmd/docsis-toolkit/` | Entry point, HTTP server and flags |
-| `config/` | Configuration loading |
-| `internal/api/` | HTTP routers for `/api/v1/modems` and `/api/v1/cmts` |
-| `internal/modem/`, `internal/cmts/` | SNMP and PNM handlers and parsers |
-| `internal/collector/` | Background CMTS and modem collectors |
-| `internal/db/` | SQLite schema and queries (Go code generated by sqlc) |
-| `internal/snmp/`, `internal/tftp/`, `internal/mib/` | Protocol helpers and OID definitions |
-| `frontend/` | Static Bootstrap and vanilla JS UI, see [frontend/Readme.md](frontend/Readme.md) |
-| `docs/` | Backend reference |
-
-When you add or change a handler, update [docs/backend.md](docs/backend.md) as well.
-
-Releases: every push to `main` refreshes the `latest` pre-release. Pushing a tag such as `v1.0.0` publishes a release with generated notes and Linux amd64 and arm64 archives.
-
-Contributions are welcome. Open an issue to discuss larger changes. Include `go test ./...` results and, for RF or PNM changes, the device or fixture you validated against.
+![Upstream analyzer with synthetic training data](docs/screenshots/us-pre-eq.png)
 
 ## License
 

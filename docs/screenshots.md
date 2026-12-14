@@ -1,26 +1,33 @@
-# Screenshots
+# DOCSIS Toolkit in Chromium
 
-Hostnames, addresses and MACs are blacked out. Click an image for full size.
+These screenshots use synthetic responses for an example network. The readings illustrate the controls and do not establish operating limits.
 
-<table>
-<tr>
-<td width="50%"><a href="screenshots/modem-tree.png"><img src="screenshots/modem-tree.png" alt="CMTS Modem Tree"></a><br>CMTS Modem Tree</td>
-<td width="50%"><a href="screenshots/rolloff-explorer-groups.png"><img src="screenshots/rolloff-explorer-groups.png" alt="Rolloff Explorer: three modem groups in the power-normalised view"></a><br>Rolloff Explorer: three modem groups in the power-normalised view</td>
-</tr>
-<tr>
-<td width="50%"><a href="screenshots/ds-spectrum.png"><img src="screenshots/ds-spectrum.png" alt="Downstream Spectrum Analyzer"></a><br>Downstream Spectrum Analyzer</td>
-<td width="50%"><a href="screenshots/rf-channel.png"><img src="screenshots/rf-channel.png" alt="RF Channel Viewer"></a><br>RF Channel Viewer</td>
-</tr>
-<tr>
-<td width="50%"><a href="screenshots/ofdm-mer.png"><img src="screenshots/ofdm-mer.png" alt="Downstream OFDM MER"></a><br>Downstream OFDM MER</td>
-<td width="50%"><a href="screenshots/ofdma-pre-eq.png"><img src="screenshots/ofdma-pre-eq.png" alt="OFDMA Pre Eq Analyzer"></a><br>OFDMA Pre Eq Analyzer</td>
-</tr>
-<tr>
-<td width="50%"><a href="screenshots/atdma-pre-eq.png"><img src="screenshots/atdma-pre-eq.png" alt="ATDMA Pre Eq Analyzer"></a><br>ATDMA Pre Eq Analyzer</td>
-<td width="50%"><a href="screenshots/us-pre-eq.png"><img src="screenshots/us-pre-eq.png" alt="Upstream Pre Eq Analyzer"></a><br>Upstream Pre Eq Analyzer</td>
-</tr>
-<tr>
-<td width="50%"><a href="screenshots/rolloff-explorer.png"><img src="screenshots/rolloff-explorer.png" alt="Rolloff Explorer: two modem groups"></a><br>Rolloff Explorer: two modem groups</td>
-<td></td>
-</tr>
-</table>
+## From inventory to an individual modem
+
+Expand a domain and choose a diagnostic from a modem’s menu.
+
+![Modem tree](screenshots/modem-tree.png)
+
+Compare modem readings with CMTS-side values. The timestamps show when each response arrived.
+
+![RF channels](screenshots/rf-channel.png)
+
+## Upstream
+
+Review the per-channel table before interpreting the overlays. The OFDMA refresh button leaves the ATDMA measurements in place.
+
+![Upstream pre-EQ](screenshots/us-pre-eq.png)
+
+## Downstream
+
+The spectrum shows absolute level. RxMER locates a quality drop by frequency. Constellation cards identify the returned modulation on each channel.
+
+![Spectrum](screenshots/ds-spectrum.png)
+![RxMER](screenshots/ofdm-mer.png)
+![Constellation](screenshots/constellation.png)
+
+## Comparing a domain
+
+Use the overview to select a band. The two plots compare absolute levels and normalized shape.
+
+![Rolloff Explorer](screenshots/rolloff-explorer.png)
