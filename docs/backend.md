@@ -114,12 +114,28 @@ Boolean flag that enables verbose `config.LogDebug` statements. Also toggled via
 - Response: `RfChannelResponse`, aggregating downstream/upstream channel state including power, SNR, modulation, and lock status.
 - Uses SNMP GET/WALK operations; failures return 500.
 
-#### GET `/api/modem/{id}/(ofdmapreeq|atdmapreeq|ofdmconst|ofdmdsmer)`
-- OFDMA pre-EQ, OFDM constellation, and downstream OFDM MER instruct the modem to export a PNM capture via TFTP. ATDMA pre-EQ reads the measurements via SNMP.
-- Responses mirror the exported structs:
-  - `ModemOfdmaPreEqResponse` / `ModemAtdmaPreEqResponse`: per-subcarrier amplitude/phase data plus channel identifiers.
-  - `ModemOfdmConstellationResponse`: constellation points for DS OFDM channels.
-  - `ModemOfdmMerResponse`: MER measurements per subcarrier.
+#### Upstream pre-equalization
+
+`/api/modem/{id}/atdmapreeq` reads enabled ATDMA taps over SNMP. `/api/modem/{id}/ofdmapreeq` starts a PNM upload for each enabled OFDMA channel. Both return `modem_id` and a list named `AtdmaPreEqData` or `OfdmaPreEqData`. The upstream `channel_id` is the CMTS-assigned ID, with 0 for unknown. It can differ from the SNMP interface index.
+
+An empty list with `unavailable` means the modem reported no eligible channel or no PNM support. A channel can carry an `error` alongside successful channels in a 200 response. Discovery failures return 502. A busy PNM session returns 503. OFDMA, constellation, MER and spectrum captures share one slot per resolved modem address within the server process. Bulk spectrum reports contention as `busy`.
+
+**Client migration** — Both channel types now expose `analysis` in place of ATDMA `pre_eq_measurements`, OFDMA `measurements` and the separate plot fields. Treat JSON `null` as unavailable, including individual samples. Keep gaps in plots.
+
+| Field under `analysis` | Interpretation |
+| --- | --- |
+| `freq_mhz`, `icfr_db`, `level_dbmv_per_1p6mhz` | Frequency, response relative to mean dB and response referenced to reported Tx. ATDMA uses RMS normalization over the symbol-rate span. OFDMA uses the exported coefficient magnitude. |
+| `amplitude`, `group_delay` | Linear fit and residuals. Group delay in ns uses adjacent raw coefficients and its own midpoint frequency axis. |
+| `impulse`, `energy`, `echoes` | Peak-relative dB, energy ratios and positive-delay candidates. Indices start at zero. OFDMA uses a circular IFFT after a delay fit across the central 60% of the band. Without adjacent usable tones there, the aligned impulse is unavailable. |
+
+ATDMA adds `tap_metrics` including PPESR and PPTSR, both pre-main over post-main. The linear energies `mte`, `pre_mte`, `post_mte` and `tte` use the modem’s raw coefficient scale. Compare ratios across devices. The ATDMA level estimate weights FFT bins equally.
+
+OFDMA includes raw phase and, when alignment succeeds, processed phase and I/Q. Excluded zero coefficients have no phase. They can create apparent echoes and reduce MTR even for a flat response. An effectively zero aligned mean leaves no main phase reference, so aligned I/Q and the impulse are unavailable. OFDMA transform residue at or below 10⁻¹⁰ of the mean coefficient magnitude is treated as numerical zero. A zero denominator makes the dB ratio unavailable. The Tx overlay assumes a positive reading at most 80 dBmV per 1.6 MHz as a plausibility check. Only compare `cm_reported` metrics when `meas_status` is `sampleReady`.
+
+#### Downstream OFDM captures
+
+- `/api/modem/{id}/ofdmconst` returns constellation points by channel.
+- `/api/modem/{id}/ofdmdsmer` returns MER per subcarrier.
 - For TFTP exports, configure a `tftp-server` reachable from the modem and the matching retrieval method (`internal`, `local`, or `http`).
 
 #### POST `/api/modem/{id}/updateFW`

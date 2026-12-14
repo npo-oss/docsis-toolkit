@@ -234,7 +234,8 @@ Broadcom- and MaxLinear-based modems generally work. **Known issue:** downstream
 
 ### Known limitations
 
-- The ATDMA pre-EQ page loads ECharts from jsDelivr, so the browser needs internet access to render it.
+- OFDMA impulse and echo estimates can include sidelobes from excluded subcarriers. Profile changes and exclusion bands still need field validation.
+- ATDMA pre-EQ is analysed only while the modem reports `docsIfUpChannelPreEqEnable` as true, because the coefficients are only valid then. A channel with pre-EQ disabled, or a modem that does not implement the object, shows an error for that channel instead of curves.
 - Firmware installation is not implemented; see [Firmware catalogue](#firmware-catalogue-optional).
 - SNMPv3 and the Puma 7 spectrum issue are described in [Connecting your network](#connecting-your-network) and [Tested hardware](#tested-hardware).
 
@@ -242,7 +243,7 @@ Broadcom- and MaxLinear-based modems generally work. **Known issue:** downstream
 
 ```bash
 make generate   # regenerate internal/db from schema.sql and queries.sql (sqlc)
-make test       # generate + go test ./...
+make test       # generate + go test ./... + frontend tests (needs Node.js 20+)
 make build      # generate + build ./docsis-toolkit
 make sec        # gosec + govulncheck (install both first)
 make release    # static Linux binary as used for release archives (needs a static libc)
@@ -269,4 +270,4 @@ Contributions are welcome. Open an issue to discuss larger changes. Include `go 
 
 ## License
 
-DOCSIS Toolkit is written by Niklas Polte and released under the [MIT License](LICENSE). Bundled browser assets keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The license texts of all Go code compiled into the binary are embedded at build time; `docsis-toolkit --licenses` prints them. The ATDMA pre-EQ page loads Apache-2.0-licensed [ECharts](https://echarts.apache.org) 5.6.0 from jsDelivr at runtime.
+DOCSIS Toolkit is written by Niklas Polte and released under the [MIT License](LICENSE). Bundled browser assets keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The license texts of all Go code compiled into the binary are embedded at build time; `docsis-toolkit --licenses` prints them.
