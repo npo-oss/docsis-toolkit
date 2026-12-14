@@ -1,6 +1,7 @@
 package snmp
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -114,6 +115,16 @@ func getPrivProtocol(protocol string) gosnmp.SnmpV3PrivProtocol {
 	}
 }
 
+var ErrSetRejected = errors.New("device rejected SET")
+
+// SetOnce avoids repeating a trigger or stop after a lost response. Clients are private to a capture.
+func SetOnce(c *gosnmp.GoSNMP, oid string, value int) error {
+	retries := c.Retries
+	defer func() { c.Retries = retries }()
+	c.Retries = 0
+	return SNMPSet(c, oid, value, gosnmp.Integer)
+}
+
 // SNMPSet sends an SNMP SET request for a specific OID and value
 func SNMPSet(snmp *gosnmp.GoSNMP, oid string, value interface{}, valueType gosnmp.Asn1BER) error {
 	pdu := gosnmp.SnmpPDU{
@@ -129,7 +140,9 @@ func SNMPSet(snmp *gosnmp.GoSNMP, oid string, value interface{}, valueType gosnm
 	start := time.Now()
 	result, err := snmp.Set([]gosnmp.SnmpPDU{pdu})
 	if err == nil && result.Error != gosnmp.NoError {
-		err = fmt.Errorf("device rejected SET: %s", result.Error)
+		err = fmt.Errorf("%w: %s", ErrSetRejected, result.Error)
+	} else if err == nil {
+		err = checkBindings(result, []string{oid})
 	}
 	observeSNMPOperation("set", err, start)
 	if err != nil {
@@ -286,9 +299,10 @@ func checkBindings(result *gosnmp.SnmpPacket, oids []string) error {
 	if len(result.Variables) != len(oids) {
 		return fmt.Errorf("%d bindings for %d OIDs", len(result.Variables), len(oids))
 	}
-	for i, v := range result.Variables {
-		if strings.TrimPrefix(v.Name, ".") != strings.TrimPrefix(oids[i], ".") {
-			return fmt.Errorf("binding %d is %s, requested %s", i+1, v.Name, oids[i])
+	for i, oid := range oids {
+		name := result.Variables[i].Name
+		if strings.TrimPrefix(name, ".") != strings.TrimPrefix(oid, ".") {
+			return fmt.Errorf("binding %d is %s, requested %s", i+1, name, oid)
 		}
 	}
 	return nil

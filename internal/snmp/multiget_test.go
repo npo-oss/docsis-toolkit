@@ -1,6 +1,7 @@
 package snmp
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -67,5 +68,23 @@ func TestSNMPGetErrorStatus(t *testing.T) {
 	})
 	if res, err := SNMPGet(c, twoOIDs[0]); err == nil || !strings.Contains(err.Error(), "GenErr") {
 		t.Errorf("want the error status, got %v (%+v)", err, res)
+	}
+}
+
+func TestSetConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		status   gosnmp.SNMPError
+		rejected bool
+	}{{gosnmp.InconsistentValue, true}, {gosnmp.NoError, false}} {
+		c := snmptest.NewWritable(t, func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+			req.Error = tc.status
+			req.Variables[0].Name = twoOIDs[1]
+			return req
+		})
+		c.Retries = 2
+		err := SetOnce(c, twoOIDs[0], 1)
+		if err == nil || errors.Is(err, ErrSetRejected) != tc.rejected || c.Retries != 2 {
+			t.Fatal(tc, err)
+		}
 	}
 }

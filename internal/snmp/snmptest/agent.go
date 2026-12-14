@@ -12,6 +12,17 @@ import (
 // New starts an agent and returns a connected SNMPv2c client (1 s timeout, no retries) for it.
 func New(t *testing.T, respond func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket) *gosnmp.GoSNMP {
 	t.Helper()
+	return NewWritable(t, func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+		if req.PDUType == gosnmp.SetRequest {
+			t.Error("unexpected SNMP write")
+		}
+		return respond(req)
+	})
+}
+
+// NewWritable permits SETs for tests of capture controls.
+func NewWritable(t *testing.T, respond func(*gosnmp.SnmpPacket) *gosnmp.SnmpPacket) *gosnmp.GoSNMP {
+	t.Helper()
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
@@ -30,9 +41,6 @@ func New(t *testing.T, respond func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket) 
 			req, err := (&gosnmp.GoSNMP{}).SnmpDecodePacket(append([]byte(nil), buf[:n]...)) // decoded values alias the input; buf is reused
 			if err != nil {
 				continue
-			}
-			if req.PDUType == gosnmp.SetRequest {
-				t.Error("unexpected SNMP write")
 			}
 			resp := respond(req)
 			if resp == nil {
