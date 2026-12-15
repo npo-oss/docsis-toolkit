@@ -99,3 +99,22 @@ func TestMissingStatus(t *testing.T) {
 		t.Fatal("accepted a response with no readings")
 	}
 }
+
+// Broadcom modems reject every bulk destination SET shortly after a capture (#15).
+func TestConfigureUploadSkipsUnchangedValues(t *testing.T) {
+	c := snmptest.NewWritable(t, func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+		if req.PDUType == gosnmp.SetRequest {
+			req.Error = gosnmp.InconsistentValue
+			return req
+		}
+		values := []any{1, []byte{127, 0, 0, 1}, []byte{}, 3}
+		types := []gosnmp.Asn1BER{gosnmp.Integer, gosnmp.OctetString, gosnmp.OctetString, gosnmp.Integer}
+		for i := range req.Variables {
+			req.Variables[i].Type, req.Variables[i].Value = types[i], values[i]
+		}
+		return req
+	})
+	if err := configureUpload(c, []byte{127, 0, 0, 1}); err != nil {
+		t.Fatal(err)
+	}
+}

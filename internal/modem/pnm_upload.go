@@ -24,10 +24,21 @@ func configureUpload(c *gosnmp.GoSNMP, ip []byte) error {
 	settings := []gosnmp.SnmpPDU{
 		{Name: mib.DocsPnmBulkDestIpAddrType, Type: gosnmp.Integer, Value: 1},
 		{Name: mib.DocsPnmBulkDestIpAddr, Type: gosnmp.OctetString, Value: ip},
-		{Name: mib.DocsPnmBulkDestPath, Type: gosnmp.OctetString, Value: ""},
+		{Name: mib.DocsPnmBulkDestPath, Type: gosnmp.OctetString, Value: []byte{}},
 		{Name: mib.DocsPnmBulkUploadControl, Type: gosnmp.Integer, Value: 3},
 	}
-	for _, setting := range settings {
+	// Broadcom modems reject any write to these objects for about 1.5 s after a capture
+	// starts, even an unchanged value (#15). Write only what differs; if the read fails, write everything.
+	oids := make([]string, len(settings))
+	for i, s := range settings {
+		oids[i] = s.Name
+	}
+	current, readErr := snmp.SNMPBulkGet(c, oids)
+	for i, setting := range settings {
+		// Printed form compares integers and byte strings alike; a missing object never matches.
+		if readErr == nil && fmt.Sprint(current[i].Value) == fmt.Sprint(setting.Value) {
+			continue
+		}
 		if err := snmp.SNMPSet(c, setting.Name, setting.Value, setting.Type); err != nil {
 			return fmt.Errorf("could not configure %s", mib.NameForOID(setting.Name))
 		}
