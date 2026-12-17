@@ -4,6 +4,10 @@ Inspect a modem’s live RF channels, compare upstream pre-equalization and look
 
 Designed for DOCSIS 3.0 and newer networks with limited 2.0 support. Some measurements depend on DOCSIS 3.1 PNM and modem firmware.
 
+![Rolloff Explorer, downstream spectrum, OFDM RxMER and upstream pre-equalization with synthetic data](docs/screenshots/overview.png)
+
+More in the [screenshots](docs/screenshots.md).
+
 **Run on a trusted management network.** The default listener has no authentication. A client can choose reachable addresses and initiate SNMP writes for captures. Limit network access and protect the whole application before connecting devices.
 
 ## First run
@@ -38,8 +42,6 @@ Open [localhost:8080](http://127.0.0.1:8080). The example starts with an empty i
 | Build, test and prepare releases | [Contributing](CONTRIBUTING.md) |
 
 See the [changelog](CHANGELOG.md) for migration from development builds. The [online repository](https://github.com/npo-oss/docsis-toolkit) contains the full guides and screenshots.
-
-![Upstream analyzer with synthetic training data](docs/screenshots/us-pre-eq.png)
 
 ## License
 
