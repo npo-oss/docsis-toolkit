@@ -36,11 +36,13 @@ func Router() http.Handler {
 	route("cmts", "GET", "/cmts/{hostname}/status", withCMTS(cmts.CMTSStatusHandler))
 	route("cmts", "GET", "/cmts/{hostname}/mac-domains", withHostname(cmts.CMTSMacDomainListHandler))
 	for path, h := range map[string]modemHandler{
-		"status":      modem.ModemStatusHandler,
-		"location":    modem.ModemLocationHandler,
-		"rf-channels": modem.ModemRfChannelHandler,
-		"firmware":    modem.ModemFirmwareHandler,
-		"atdma-preeq": modem.ModemAtdmaPreEqHandler,
+		"status":        modem.ModemStatusHandler,
+		"location":      modem.ModemLocationHandler,
+		"rf-channels":   modem.ModemRfChannelHandler,
+		"firmware":      modem.ModemFirmwareHandler,
+		"atdma-preeq":   modem.ModemAtdmaPreEqHandler,
+		"cm-event-log":  modem.ModemCmEventLogHandler,
+		"bcm-event-log": modem.ModemBcmEventLogHandler,
 	} {
 		route("modem", "GET", "/modems/{id}/"+path, func(w http.ResponseWriter, r *http.Request) { serveModem(w, r, h) })
 	}

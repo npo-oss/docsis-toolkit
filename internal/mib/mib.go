@@ -109,6 +109,8 @@ var (
 	DocsIf3CmtsCmUsStatusCorrecteds                             = registerOID("docsIf3CmtsCmUsStatusCorrecteds", ".1.3.6.1.4.1.4491.2.1.20.1.4.1.8")                              // https://oidref.com/1.3.6.1.4.1.4491.2.1.20.1.4.1.8
 	DocsIf3CmtsCmUsStatusUncorrectables                         = registerOID("docsIf3CmtsCmUsStatusUncorrectables", ".1.3.6.1.4.1.4491.2.1.20.1.4.1.9")                          // https://oidref.com/1.3.6.1.4.1.4491.2.1.20.1.4.1.9
 	DocsIf3CmtsSignalQualityExtExpectedRxSignalPower            = registerOID("docsIf3CmtsSignalQualityExtExpectedRxSignalPower", ".1.3.6.1.4.1.4491.2.1.20.1.25.1.2")            // https://oidref.com/1.3.6.1.4.1.4491.2.1.20.1.25.1.2
+	DocsDevEventEntry                                           = registerOID("docsDevEventEntry", ".1.3.6.1.2.1.69.1.5.8.1")                                                     // RFC 4639
+	BfcEventLogEntry                                            = registerOID("bfcEventLogEntry", ".1.3.6.1.4.1.4413.2.2.2.1.9.1.3.2.1")                                          // BRCM-BFC-MGMT-MIB
 )
 
 func NameForOID(oid string) string {

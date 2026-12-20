@@ -56,6 +56,7 @@ const DEFAULT_PAGE = "cmtsModemTree";
 const PAGE_SLUGS = {
     modemStatus: 'status',
     modemFirmware: 'firmware',
+    modemEventLog: 'event-logs',
     modemRfChannel: 'rf-channels',
     modemDsSpectrum: 'ds-spectrum',
     modemUsPreEq: 'us-preeq',
@@ -399,6 +400,27 @@ const PAGE_CONFIG = {
         </div>
         `,
     }),
+    modemEventLog: createStandardPage({
+        title: "Event Logs",
+        buttonText: "Fetch log",
+        statusTableId: "eventLogStatusTable",
+        script: "/js/modemEventLog.js",
+        afterTable: `
+        <ul class="nav nav-tabs mt-3" role="tablist" aria-label="Event logs">
+            ${eventLogTab('cmlog', 'CM Log', true)}
+            ${eventLogTab('bcmlog', 'BCM Log', false)}
+        </ul>
+        <div class="tab-content">
+            ${eventLogPane('cmlog', 'CM log', true, `
+                <select class="form-select form-select-sm w-auto" data-log-severity aria-label="Minimum severity">
+                    <option value="">All severities</option>
+                    ${['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'information'].map((name, i) =>
+                        `<option value="${i + 1}">${i ? name + ' or more severe' : name}</option>`).join('')}
+                </select>`)}
+            ${eventLogPane('bcmlog', 'BCM log', false, '')}
+        </div>
+        `,
+    }),
     cmtsModemTree: {
         script: "/js/cmtsModemTree.js",
         render: () => `
@@ -435,6 +457,25 @@ const PAGE_CONFIG = {
         },
     },
 };
+
+function eventLogTab(key, label, active) {
+    return `<li class="nav-item" role="presentation">
+        <button class="nav-link${active ? ' active' : ''}" id="eventLogTab-${key}" data-log-tab="${key}" data-bs-toggle="tab" data-bs-target="#eventLogPane-${key}"
+            type="button" role="tab" aria-controls="eventLogPane-${key}" aria-selected="${active}"${active ? '' : ' tabindex="-1"'}>${label}</button>
+    </li>`;
+}
+
+function eventLogPane(key, label, active, filters) {
+    return `<div class="tab-pane pt-2${active ? ' active show' : ''}" id="eventLogPane-${key}" role="tabpanel" aria-labelledby="eventLogTab-${key}" tabindex="0">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <input type="search" class="form-control form-control-sm w-auto" data-log-search placeholder="Search" aria-label="Search ${label}">
+            ${filters}
+            <span class="small text-muted" data-log-count aria-live="polite"></span>
+        </div>
+        <p class="text-muted" data-log-message></p>
+        <div class="table-responsive"><table class="table table-bordered table-striped table-sm" data-log-table hidden></table></div>
+    </div>`;
+}
 
 function createStandardPage(options) {
     return {

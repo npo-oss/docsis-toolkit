@@ -79,6 +79,8 @@
   api.getOfdmMer = (id, signal) => capture(id, 'ofdm-rxmer', {}, signal);
   api.getRfChannel = (id, signal) => request(modem(id, 'rf-channels'), { signal });
   api.getAvailableFW = (id, signal) => request(modem(id, 'firmware'), { signal });
+  api.getCmEventLog = (id, signal) => request(modem(id, 'cm-event-log'), { signal });
+  api.getBcmEventLog = (id, signal) => request(modem(id, 'bcm-event-log'), { signal });
 
   api.getCmtsModemTreeSummary = () => request('/api/v1/cmts/modem-tree');
   api.getCmtsDomainModems = (cmts, domain) =>

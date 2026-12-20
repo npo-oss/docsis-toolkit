@@ -17,6 +17,8 @@ curl -sS "$base/modems/$id/location"
 curl -sS "$base/modems/$id/rf-channels"
 curl -sS "$base/modems/$id/firmware"
 curl -sS "$base/modems/$id/atdma-preeq"
+curl -sS "$base/modems/$id/cm-event-log"
+curl -sS "$base/modems/$id/bcm-event-log"
 curl -sS http://127.0.0.1:8080/metrics
 ```
 
@@ -57,7 +59,13 @@ Keep the service on a trusted network. Operators can select arbitrary reachable 
 
 ### Modem reads
 
-Under `/api/v1/modems/{id}`, use an IP, hostname or MAC. MAC lookup uses the inventory or configured DNS format. GET endpoints are `status`, `location`, `firmware`, `rf-channels` and `atdma-preeq`. Status includes inventory CMTS and MAC domain fields when known. Only the live location lookup returns `cmts_us_index`, `cmts_us_name` and `last_cm_status_change_ticks` inside `modem_location`. Firmware lists eligible catalogue entries only. RF rows use interface indices. CMTS measurements are optional and matched by nonzero center frequency. The receive delta is relative to the configured target.
+Under `/api/v1/modems/{id}`, use an IP, hostname or MAC. MAC lookup uses the inventory or configured DNS format. GET endpoints are `status`, `location`, `firmware`, `rf-channels`, `atdma-preeq`, `cm-event-log` and `bcm-event-log`. Status includes inventory CMTS and MAC domain fields when known. Only the live location lookup returns `cmts_us_index`, `cmts_us_name` and `last_cm_status_change_ticks` inside `modem_location`. Firmware lists eligible catalogue entries only. RF rows use interface indices. CMTS measurements are optional and matched by nonzero center frequency. The receive delta is relative to the configured target.
+
+### Event logs
+
+`cm-event-log` reads `docsDevEventTable` (RFC 4639) and `bcm-event-log` reads the Broadcom `bfcEventLogTable`. Each returns `modem_id` and `events`, one row per table entry in the modem's order. CM rows carry `index`, `first_time`, `last_time`, `count`, `level` (1 emergency to 8 debug), `event_id` and `text`. Broadcom rows carry the full `index`, `event_type` (OID), `occurrence`, `time` and `text`. A time is `{"text": "2026-12-15T09:05:07.3+01:00"}` as reported, with 0.1 s precision. Without an offset it is modem local time. `issue` explains an invalid or implausible time. `text` is null when the value cannot be decoded. A missing column is null.
+
+An empty `events` list without `unavailable` means the modem reports an empty log. `unavailable` is `Not supported by this modem` when the agent reports the table as unknown, and `No entries available` when the reason is unclear. A refused, timed-out or malformed read returns HTTP 502.
 
 ### Spectrum
 

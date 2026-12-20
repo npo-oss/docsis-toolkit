@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 
@@ -146,6 +147,7 @@ func SNMPSet(snmp *gosnmp.GoSNMP, oid string, value interface{}, valueType gosnm
 	}
 	observeSNMPOperation("set", err, start)
 	if err != nil {
+		err = redact(err)
 		logging.Logger().Error("snmp set failed", slog.String("oid", namedOID), slog.Any("err", err))
 		return err
 	}
@@ -163,6 +165,7 @@ func SNMPGet(snmp *gosnmp.GoSNMP, oid string) (*gosnmp.SnmpPacket, error) {
 		err = checkBindings(result, []string{oid})
 	}
 	if err != nil {
+		err = redact(err)
 		logging.Logger().Error("snmp get failed", slog.String("oid", namedOID), slog.Any("err", err))
 		observeSNMPOperation("get", err, start)
 		return nil, err
@@ -188,6 +191,7 @@ func SNMPWalk(snmp *gosnmp.GoSNMP, baseOID string) ([]gosnmp.SnmpPDU, error) {
 	})
 
 	if err != nil {
+		err = redact(err)
 		logging.Logger().Error("snmp walk failed", slog.String("base_oid", baseName), slog.Any("err", err))
 		observeSNMPOperation("walk", err, start)
 		return nil, err
@@ -213,7 +217,7 @@ func SNMPWalkChecked(snmp *gosnmp.GoSNMP, baseOID string) ([]gosnmp.SnmpPDU, err
 	var results []gosnmp.SnmpPDU
 	err := func() error {
 		cur := baseOID
-		for range 100 { // bound: a modem channel table needs one or two requests
+		for range 1000 { // bound: every request must advance; 1000 covers long event logs
 			resp, err := snmp.GetBulk([]string{cur}, 0, reps)
 			if err != nil {
 				return err
@@ -239,9 +243,10 @@ func SNMPWalkChecked(snmp *gosnmp.GoSNMP, baseOID string) ([]gosnmp.SnmpPDU, err
 				cur = v.Name
 			}
 		}
-		return fmt.Errorf("more than 100 requests")
+		return fmt.Errorf("more than 1000 requests")
 	}()
 	if err != nil {
+		err = redact(err)
 		logging.Logger().Error("snmp walk failed", slog.String("base_oid", baseName), slog.Any("err", err))
 		observeSNMPOperation("walk", err, start)
 		return nil, err
@@ -276,6 +281,7 @@ func SNMPBulkGet(snmp *gosnmp.GoSNMP, oids []string) ([]gosnmp.SnmpPDU, error) {
 		err = checkBindings(result, oids)
 	}
 	if err != nil {
+		err = redact(err)
 		logging.Logger().Error(
 			"snmp multi get failed",
 			slog.Any("err", err),
@@ -319,3 +325,16 @@ func formatOIDs(oids []string) []string {
 	}
 	return formatted
 }
+
+// gosnmp puts raw packet bytes into decode errors ("bytes: 48 65 6c ..."). They can carry device
+// text such as event messages, so errors are logged and returned without them.
+var packetBytes = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?: [0-9a-f]{2}){3,}\b|\b[0-9a-f]{16,}\b`)
+
+type redactedError struct{ error }
+
+func (e redactedError) Error() string {
+	return packetBytes.ReplaceAllString(e.error.Error(), "<bytes>")
+}
+func (e redactedError) Unwrap() error { return e.error }
+
+func redact(err error) error { return redactedError{err} }

@@ -46,15 +46,13 @@
     });
   }
 
-  // Dispose the Bootstrap tooltips inside el before its content is replaced: Bootstrap keeps the instances,
-  // and a shown tooltip sits in <body>, where it would stay on the page.
+  // Dispose the Bootstrap tooltips and tabs inside el before its content is replaced: Bootstrap keeps the
+  // instances and with them the old page, and a shown tooltip sits in <body>, where it would stay on the page.
   function releaseTooltips(el) {
     const BS = window.bootstrap;
     if (!el || !BS || !BS.Tooltip) return;
-    el.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((e) => {
-      const t = BS.Tooltip.getInstance(e);
-      if (t) t.dispose();
-    });
+    el.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((e) => BS.Tooltip.getInstance(e)?.dispose());
+    el.querySelectorAll('[data-bs-toggle="tab"]').forEach((e) => BS.Tab.getInstance(e)?.dispose());
   }
 
   // Prepare a canvas inside a container (clearing any spinner/error markup first).
@@ -78,9 +76,11 @@
     modemOfdmMer: ['RxMER', 'mer'],
     modemOfdmConst: ['Constellation', 'constellation'],
     modemFirmware: ['Firmware', 'firmware'],
+    modemEventLog: ['Event logs', 'cmlog', 'bcmlog'],
   };
   const labels = { status: 'Status', rf: 'RF channels', spectrum: 'Spectrum', atdma: 'ATDMA',
-    ofdma: 'OFDMA', mer: 'RxMER', constellation: 'Constellation', firmware: 'Firmware' };
+    ofdma: 'OFDMA', mer: 'RxMER', constellation: 'Constellation', firmware: 'Firmware',
+    cmlog: 'CM log', bcmlog: 'BCM log' };
   let session;
 
   function select(id) {
@@ -110,7 +110,7 @@
         finish('Failed', issues);
         return;
       }
-      if (data.unavailable && record.data && !record.data.unavailable && key !== 'firmware') {
+      if (data.unavailable && record.data && !record.data.unavailable && !['firmware', 'cmlog', 'bcmlog'].includes(key)) {
         record.error = data.unavailable;
         finish('Warning', issues);
         return;
@@ -173,7 +173,7 @@
         renderPage(page, next, true, { offset: Number(selectOffset?.value || 0) });
       } else {
         if (upstream && location.hash.endsWith('?manual')) history.replaceState(null, '', location.hash.split('?')[0]);
-        load(true);
+        load(true, active());
       }
     };
     if (!id) return;
@@ -205,8 +205,16 @@
       atdma: api.getAtdmaPreEq, ofdma: api.getOfdmaPreEq, mer: api.getOfdmMer,
       constellation: (id, signal) => api.getOfdmConst(id, state.offset, signal),
       firmware: api.getAvailableFW,
+      cmlog: api.getCmEventLog, bcmlog: api.getBcmEventLog,
     };
     const displayed = [...new Set(['status', ...keys])];
+    // Event logs read only the open tab: the BCM log is first requested when its tab is selected.
+    const logs = page === 'modemEventLog';
+    function active() { return logs ? ['status', state.logTab] : displayed; }
+    if (logs) {
+      state.logTab ??= 'cmlog';
+      initEventLog(state, key => load(false, ['status', key]));
+    }
     const rendered = {};
     function paint() {
       if (!form.isConnected) return;
@@ -240,9 +248,10 @@
         else if (key === 'mer') renderRxMer(data);
         else if (key === 'constellation') renderOfdmConstellationCharts(data);
         else if (key === 'firmware') renderFirmware(data);
+        else if (key === 'cmlog' || key === 'bcmlog') renderEventLog(key, data);
       }
       if (redrawUpstream) drawUsPreEq();
-      const busy = keys.some(k => state.records[k]?.pending);
+      const busy = (logs ? [state.logTab] : keys).some(k => state.records[k]?.pending);
       form.querySelector('[type=submit]').disabled = busy;
       if (selectOffset) selectOffset.disabled = getElement('modemId').disabled = busy;
       if (refresh) refresh.disabled = !state.records.ofdma || !!state.records.ofdma.pending;
@@ -257,8 +266,8 @@
       for (const key of targets) state.records[key].pending?.then(paint);
     }
 
-    const initial = displayed.filter(key => state.records[key] || (auto && (!selectOffset || key === 'status')));
-    load(!!submission, submission ? displayed : initial);
+    const initial = active().filter(key => state.records[key] || (auto && (!selectOffset || key === 'status')));
+    load(!!submission, submission ? active() : initial);
   }
 
   function summary(page, state, keys) {
