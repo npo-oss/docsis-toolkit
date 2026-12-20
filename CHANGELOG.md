@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.1.0
+
+### Diagnostics
+
+- Search cable modem and Broadcom logs on the **Event Logs** page. Filter the CM log by severity or sort by occurrence time. The default order follows descending event index so clock corrections do not reorder entries. (#16)
+- Check whether a dip in RxMER overlaps the 400 kHz PHY Link Channel (PLC) or its surrounding 6 MHz block. Compare the mean and minimum PLC MER with the channel average. Excluded tones appear as gaps. (#17)
+- Enable **Request debug** in **Activity** to inspect the HTTP method, URL and JSON body and copy a request as a curl command. Commands omit credentials and cookies but include target identifiers. Running a capture command starts a new measurement on each target. (#12)
+
+### API
+
+- Read event logs with GET `/api/v1/modems/{id}/cm-event-log` and GET `/api/v1/modems/{id}/bcm-event-log`.
+- RxMER channel data now includes `plc_block_start_hz`, the frequency of the lowest subcarrier in the 6 MHz block. The value is `null` when the position is unavailable or invalid.
+
 ## v1.0.0
 
 First stable release for operators troubleshooting DOCSIS 3.0 and newer networks. DOCSIS 2.0 support is limited.
