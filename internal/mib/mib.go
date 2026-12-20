@@ -52,6 +52,7 @@ var (
 	DocsPnmCmDsConstDispSelModOrder                             = registerOID("docsPnmCmDsConstDispSelModOrder", ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.4")                            // refer to mib
 	DocsPnmCmDsConstDispMeasStatus                              = registerOID("docsPnmCmDsConstDispMeasStatus", ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.5")                             // refer to mib
 	DocsPnmCmDsConstDispFileName                                = registerOID("docsPnmCmDsConstDispFileName", ".1.3.6.1.4.1.4491.2.1.27.1.2.4.1.6")                               // refer to mib
+	DocsIf31CmDsOfdmChanPlcFreq                                 = registerOID("docsIf31CmDsOfdmChanPlcFreq", ".1.3.6.1.4.1.4491.2.1.28.1.9.1.10")                                 // Hz, centre of the lowest subcarrier in the 6 MHz PLC block
 	DocsPnmCmDsOfdmRxMerFileEnable                              = registerOID("docsPnmCmDsOfdmRxMerFileEnable", ".1.3.6.1.4.1.4491.2.1.27.1.2.5.1.1")                             // refer to mib
 	DocsPnmCmDsOfdmRxMerFileName                                = registerOID("docsPnmCmDsOfdmRxMerFileName", ".1.3.6.1.4.1.4491.2.1.27.1.2.5.1.8")                               // refer to mib
 	DocsIfUpChannelType                                         = registerOID("docsIfUpChannelType", ".1.3.6.1.2.1.10.127.1.1.2.1.15")                                            // https://oidref.com/1.3.6.1.2.1.10.127.1.1.2.1.15

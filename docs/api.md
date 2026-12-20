@@ -105,7 +105,7 @@ OFDMA includes raw phase and, when alignment succeeds, processed phase and I/Q. 
 
 ### Downstream OFDM captures
 
-POST to `/api/v1/modems/{id}/captures/ofdm-constellation` or `/api/v1/modems/{id}/captures/ofdm-rxmer`. Configure a reachable TFTP destination first. Each entry in `channels` identifies an `ifindex` and contains measured `data` or an `error` with null data. RxMER points report `index`, `mhz` and `mer_db`.
+POST to `/api/v1/modems/{id}/captures/ofdm-constellation` or `/api/v1/modems/{id}/captures/ofdm-rxmer`. Configure a reachable TFTP destination first. Each entry in `channels` identifies an `ifindex` and contains measured `data` or an `error` with null data. RxMER points report `index`, `mhz` and `mer_db`. RxMER `data` also carries `plc_block_start_hz`, the PLC 6 MHz block start read from `docsIf31CmDsOfdmChanPlcFreq`. It is `null` when the read fails, the value is zero or off the 1 MHz grid, or the block lies outside the captured subcarriers.
 
 For constellation, `{"modulation_order_offset":0}` selects the lowest order in use per channel. Valid offsets are 0–10. The modem may reject an unavailable order. Use the actual `modulation_order` from the file (DsOfdmModulationType), not the requested offset, to label the chart. The request asks for 8192 samples, and the reported count must match the payload.
 

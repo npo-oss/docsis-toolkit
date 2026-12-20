@@ -206,6 +206,7 @@ const PAGE_CONFIG = {
         statusTableId: "ofdmMerStatusTable",
         afterTable: `
         <div class="mt-5 chart-container" id="ofdmMerChartContainer" hidden></div>
+        <div class="table-responsive" id="ofdmMerPlcSummary"></div>
         `,
         script: "/js/modemOfdmMer.js",
     }),

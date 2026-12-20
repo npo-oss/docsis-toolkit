@@ -27,7 +27,7 @@
 
   // Attach simple mouse handlers for x-range selection + dblclick reset
   // Provide click+drag selection on the x-axis plus double-click reset.
-  function attachRangeSelection(chart, { resetTo = null } = {}) {
+  function attachRangeSelection(chart, { resetTo = null, snap = null } = {}) {
     ensureRegistered();
     const canvas = chart.canvas;
     const st = (chart.$rangeSelectState = { isSelecting: false, startX: 0, endX: 0 });
@@ -35,13 +35,14 @@
       const xScale = chart.scales.x;
       const minFreq = xScale.getValueForPixel(st.startX);
       const maxFreq = xScale.getValueForPixel(st.endX);
-      chart.options.scales.x.min = Math.min(minFreq, maxFreq);
-      chart.options.scales.x.max = Math.max(minFreq, maxFreq);
+      const min = Math.min(minFreq, maxFreq), max = Math.max(minFreq, maxFreq);
+      Object.assign(chart.options.scales.x, snap ? snap(min, max) : { min, max }); // snap: optional (min, max) => rounded range
       chart.update();
     }
     canvas.addEventListener('mousedown', (e) => { st.isSelecting = true; st.startX = e.offsetX; st.endX = st.startX; chart.update(); });
     canvas.addEventListener('mousemove', (e) => { if (!st.isSelecting) return; st.endX = e.offsetX; chart.update(); });
-    canvas.addEventListener('mouseup', () => { if (!st.isSelecting) return; st.isSelecting = false; updateRange(); });
+    // a click without a real drag would zoom to zero width
+    canvas.addEventListener('mouseup', () => { if (!st.isSelecting) return; st.isSelecting = false; if (Math.abs(st.endX - st.startX) < 5) chart.update(); else updateRange(); });
     canvas.addEventListener('dblclick', () => {
       if (resetTo && typeof resetTo.min !== 'undefined' && typeof resetTo.max !== 'undefined') {
         chart.options.scales.x.min = resetTo.min;

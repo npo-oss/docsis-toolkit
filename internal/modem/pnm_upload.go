@@ -192,6 +192,9 @@ func downstreamCapture[T any](w http.ResponseWriter, r *http.Request, id, trigge
 			} else if data, err := parse(raw); err != nil {
 				row.Error = "No usable capture: " + err.Error()
 			} else {
+				if m, ok := any(&data).(*OfdmRxMERData); ok {
+					m.PlcBlockStartHz = plcBlockStart(c, idx, m)
+				}
 				row.Data = &data
 			}
 			rows = append(rows, row)

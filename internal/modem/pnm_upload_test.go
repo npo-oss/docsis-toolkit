@@ -118,3 +118,41 @@ func TestConfigureUploadSkipsUnchangedValues(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// CM-OSSI I27 F.3.2.3.2.11: PlcFreq is the centre of the lowest subcarrier of the 6 MHz block.
+// With subcarrier zero at 600 MHz and 50 kHz spacing, 650 MHz is index 1000 and the block is 1000-1119.
+func TestPlcBlockStart(t *testing.T) {
+	for _, typ := range []gosnmp.Asn1BER{gosnmp.Gauge32, gosnmp.NoSuchInstance} {
+		c := snmptest.New(t, func(req *gosnmp.SnmpPacket) *gosnmp.SnmpPacket {
+			if req.Variables[0].Name != ".1.3.6.1.4.1.4491.2.1.28.1.9.1.10.3" {
+				t.Error(req.Variables[0].Name)
+			}
+			req.Variables[0].Type, req.Variables[0].Value = typ, uint(650e6)
+			return req
+		})
+		got := plcBlockStart(c, 3, &OfdmRxMERData{SubcarrierZeroFreqMHz: 600, SubcarrierSpacingKHz: 50, FirstActiveSubcarrierIdx: 1000, RxMERDataLength: 120})
+		if (got != nil && *got == 650e6) != (typ == gosnmp.Gauge32) {
+			t.Errorf("%v: got %v", typ, got)
+		}
+	}
+	for _, tc := range []struct {
+		hz, zeroMHz   float64
+		spacing       uint8
+		first, length int
+		want          bool
+	}{
+		{650e6, 600, 50, 1000, 120, true},
+		{650e6, 600, 50, 1001, 119, false},    // starts below the first active subcarrier
+		{650e6, 600, 50, 1000, 119, false},    // ends one subcarrier past the capture
+		{650.05e6, 600, 50, 1000, 200, false}, // on the subcarrier grid, off the 1 MHz grid
+		{650e6, 600.01, 50, 990, 200, false},  // off the subcarrier grid
+		{0, 0, 50, 0, 3800, false},
+		{650e6, 600, 25, 2000, 240, true},
+		{650e6, 600, 25, 2000, 239, false},
+	} {
+		d := OfdmRxMERData{SubcarrierZeroFreqMHz: tc.zeroMHz, SubcarrierSpacingKHz: tc.spacing, FirstActiveSubcarrierIdx: uint16(tc.first), RxMERDataLength: uint32(tc.length)}
+		if plcBlockFits(uint32(tc.hz), &d) != tc.want {
+			t.Errorf("%v", tc)
+		}
+	}
+}

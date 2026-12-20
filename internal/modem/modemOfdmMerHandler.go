@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/gosnmp/gosnmp"
 	"github.com/npo-oss/docsis-toolkit/internal/mib"
+	"github.com/npo-oss/docsis-toolkit/internal/snmp"
 )
 
 type OfdmRxMERPoint struct {
@@ -30,10 +32,42 @@ type OfdmRxMERData struct {
 	RxMERStdDev              float32          `json:"ofdm_rxmer_std_dev_db"`
 	RxMERPercentile01        float32          `json:"ofdm_rxmer_percentile_0p1_db"`
 	RxMERPercentile5         float32          `json:"ofdm_rxmer_percentile_5_db"`
+	PlcBlockStartHz          *uint32          `json:"plc_block_start_hz"`
 }
 
 func ModemOfdmMerHandler(w http.ResponseWriter, r *http.Request, id string) {
 	downstreamCapture(w, r, id, mib.DocsPnmCmDsOfdmRxMerFileEnable, mib.DocsPnmCmDsOfdmRxMerFileName, "PNMDsMer_", nil, ParseRxMERFile)
+}
+
+// plcBlockStart reads docsIf31CmDsOfdmChanPlcFreq, the centre of the lowest subcarrier of the
+// 6 MHz PLC block (CM-OSSI I27 F.3.2.3.2.11). It returns nil if the read fails, the value is
+// zero, off the 1 MHz or subcarrier grid, or the block does not fit inside the captured subcarriers.
+func plcBlockStart(c *gosnmp.GoSNMP, ifIndex int, d *OfdmRxMERData) *uint32 {
+	res, err := snmp.SNMPGet(c, fmt.Sprintf("%s.%d", mib.DocsIf31CmDsOfdmChanPlcFreq, ifIndex))
+	if err != nil {
+		return nil
+	}
+	n := gosnmp.ToBigInt(res.Variables[0].Value) // 0 for noSuchInstance
+	if !n.IsUint64() || n.Uint64() > math.MaxUint32 {
+		return nil
+	}
+	hz := uint32(n.Uint64()) // #nosec G115 -- bounded by the check above
+	if !plcBlockFits(hz, d) {
+		return nil
+	}
+	return &hz
+}
+
+func plcBlockFits(hz uint32, d *OfdmRxMERData) bool {
+	spacing := int64(d.SubcarrierSpacingKHz) * 1000
+	offset := int64(hz) - int64(math.Round(d.SubcarrierZeroFreqMHz*1e6))
+	// the MIB places the block on a 1 MHz grid; off-grid or zero means the value is unusable
+	if hz == 0 || hz%1_000_000 != 0 || spacing == 0 || offset%spacing != 0 {
+		return false
+	}
+	first := offset / spacing
+	return first >= int64(d.FirstActiveSubcarrierIdx) &&
+		first+6e6/spacing <= int64(d.FirstActiveSubcarrierIdx)+int64(d.RxMERDataLength)
 }
 
 func ParseRxMERFile(data []byte) (OfdmRxMERData, error) {

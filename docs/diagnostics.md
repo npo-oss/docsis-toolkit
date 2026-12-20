@@ -8,6 +8,8 @@ Spectrum segments report signed hundredths of a dB converted to dBmV. Compare li
 
 RxMER is encoded in quarter-dB steps. An octet of 255 means unmeasurable. Check the measurable tone count when interpreting statistics. The constellation order is the one returned by the modem, which may vary across channels for the same requested offset. A header without usable samples is insufficient for a plot.
 
+The RxMER chart shades each channel's 6 MHz PLC block and the 400 kHz PLC 2.8 MHz above its start (CM-OSSI I27 §F.3.2.3.2.11; 8 subcarriers at 50 kHz, 16 at 25 kHz). Tones are assigned by subcarrier index, lower bound inclusive. PLC mean, minimum, difference to the channel mean and the block mean are calculated in the browser from measurable tones only. The summary table also lists each channel's span (centres of the first and last captured subcarrier) and its mean, minimum and maximum MER.
+
 ## Upstream conventions
 
 The protocol references below identify how this toolkit interprets the measurements. The visual guides and fitting choices are local analysis conventions.
