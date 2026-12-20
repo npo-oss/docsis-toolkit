@@ -98,7 +98,8 @@
     const record = records[key] ??= {};
     record.error = '';
     record.started = Date.now();
-    const finish = activity.start(labels[key], /^[a-z0-9._:-]+$/i.test(id) ? id : 'Invalid modem ID');
+    const validID = /^[a-z0-9._:-]+$/i.test(id);
+    const finish = activity.start(labels[key], validID ? id : 'Invalid modem ID', validID);
     record.pending = request(id, controller.signal).then(data => {
       const rows = data.channels || data.atdma_pre_eq_data || data.ofdma_pre_eq_data || [];
       const failures = rows.filter(r => r.error);
@@ -107,12 +108,12 @@
       if (failures.length && failures.length === rows.length) {
         record.error = issues.join(' · ');
         if (!record.data) record.failedRows = data;
-        finish('Failed', issues);
+        finish('Failed', issues, data);
         return;
       }
       if (data.unavailable && record.data && !record.data.unavailable && !['firmware', 'cmlog', 'bcmlog'].includes(key)) {
         record.error = data.unavailable;
-        finish('Warning', issues);
+        finish('Warning', issues, data);
         return;
       }
       if (key === 'atdma' || key === 'ofdma') {
@@ -123,7 +124,7 @@
       record.failedRows = null;
       record.time = Date.now();
       record.warning = issues.join(' · ');
-      finish(issues.length ? 'Warning' : 'Success', issues);
+      finish(issues.length ? 'Warning' : 'Success', issues, data);
     }).catch(err => {
       record.error = api.isAbort(err) ? 'Request cancelled' : err.message;
       finish(api.isAbort(err) ? 'Warning' : 'Failed', [record.error], err);

@@ -92,6 +92,11 @@
                 <button class="btn btn-sm btn-outline-secondary" id="clearActivity">Clear</button>
             </div>
             <p class="form-text">Latest 100 operations in this tab</p>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="requestDebug">
+                <label class="form-check-label" for="requestDebug">Request debug</label>
+            </div>
+            <p class="form-text" id="requestDebugNotice" hidden>URLs and commands can reveal host and modem identifiers. Credentials and cookies are omitted. Running a capture command starts a new measurement on each target.</p>
             <div id="activityList"></div>
         </div>
     </aside>

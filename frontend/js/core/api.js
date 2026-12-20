@@ -35,6 +35,17 @@
     return err?.name === 'AbortError';
   };
 
+  // Only the diagnostic path and JSON payload are replayable. Never copy request headers.
+  api.asCurl = ({ url, method, body }) => {
+    const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+    const json = method === 'POST' ? " -H 'Content-Type: application/json' --data-raw " + quote(body) : '';
+    return "curl -q -sS -H 'Accept: application/json'" + json + ' ' + quote(url);
+  };
+
+  // Associate each result with its request without retaining responses in Activity.
+  const requests = new WeakMap();
+  api.requestFor = result => requests.get(result);
+
   async function request(url, options = {}) {
     const { method = 'GET', headers = {}, body, ...rest } = options;
     const fetchOptions = {
@@ -47,7 +58,18 @@
     if (body !== undefined && method !== 'GET' && method !== 'HEAD') {
       fetchOptions.body = body;
     }
-    const res = await fetch(url, fetchOptions);
+    const diagnostic = { url: location.origin + url, method, body: fetchOptions.body };
+    try {
+      const result = await readResponse(await fetch(url, fetchOptions));
+      if (result && typeof result === 'object') requests.set(result, diagnostic);
+      return result;
+    } catch (error) {
+      if (error instanceof Error && !api.isAbort(error)) requests.set(error, diagnostic);
+      throw error;
+    }
+  }
+
+  async function readResponse(res) {
     if (!res.ok) {
       const issue = await res.json().catch(() => null);
       const error = new Error(issue?.message || `HTTP ${res.status}`);

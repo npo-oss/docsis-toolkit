@@ -18,4 +18,6 @@ Use **Copy summary** on Status, RF, upstream pre-EQ, RxMER or constellation to i
 
 **Activity** retains up to 100 operations across modem switches in this tab. The badge counts unread warnings and failures. Filter and expand entries for details. Copy transfers the filtered list. Clear removes completed entries. Review device identifiers and timestamps before sharing.
 
+In **Activity**, enable **Request debug** to see the HTTP method and full URL for each completed request. The browser remembers this setting. Expand **Request body** to inspect nonempty JSON payloads. **Copy Request as curl command** copies a completed request for a POSIX shell without contacting the device. The command includes host and modem identifiers. It omits credentials and cookies. For HTTP Basic authentication, add `-u username` and let curl prompt for the password. Running a GET may poll a modem. Running a capture command starts a new measurement on each target, including every modem in a bulk request.
+
 [Diagnostic interpretation](diagnostics.md) · [Screenshots](screenshots.md) · [API](api.md)

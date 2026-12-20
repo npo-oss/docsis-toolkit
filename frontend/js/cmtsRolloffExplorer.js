@@ -1086,6 +1086,7 @@
     }
     els._cmtsChange = () => setDomainsFor(els.cmtsSel.value);
     els.cmtsSel.addEventListener('change', els._cmtsChange);
+    return data;
   }
 
   async function fetchSpectraForDomain() {
@@ -1138,7 +1139,8 @@
       const forceTFTP = setup.force_tftp === 'true';
       // Allow the same 30 seconds per wave as six concurrent 50-modem HTTP requests.
       const timeoutSec = Math.min(240, 30 * Math.ceil(ids.length / 300));
-      const { results, errors } = await window.api.bulkSpectrum(ids, s, { timeoutSec, forceTFTP });
+      const data = await window.api.bulkSpectrum(ids, s, { timeoutSec, forceTFTP });
+      const { results, errors } = data;
       const fulfilled = results.map(resp => ({ id: resp.modem_id, resp }));
       const reasons = {};
       for (const { reason } of errors) reasons[reason] = (reasons[reason] || 0) + 1;
@@ -1146,7 +1148,7 @@
       ['offline', 'unresolved', 'busy', 'duplicate', 'timeout', 'failed'].forEach((r) => {
         if (reasons[r]) summary.push(`${reasons[r]} ${r === 'timeout' ? 'timed out' : r}`);
       });
-      finish(!fulfilled.length ? 'Failed' : errors.length ? 'Warning' : 'Success', [summary.join(' · ')]);
+      finish(!fulfilled.length ? 'Failed' : errors.length ? 'Warning' : 'Success', [summary.join(' · ')], data);
       setSummary(summary.join(' · ') + ' · Retrieved ' + window.dom.clock(Date.now()));
       clearChart('rolloffChartContainer');
       clearChart('rolloffChart2Container');
